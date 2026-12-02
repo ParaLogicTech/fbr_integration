@@ -852,7 +852,7 @@ def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False):
 def check_fbr_di_posting_permission(invoice):
 	invoice.check_permission("submit")
 
-	posting_role = frappe.get_cached_value("FBR Digital Invoicing Settings", None, "posting_role")
+	posting_role = frappe.db.get_single_value("FBR Digital Invoicing Settings", "posting_role")
 	if posting_role and posting_role not in frappe.get_roles():
 		frappe.throw(_("You do not have permission to post FBR Digital Invoice"))
 

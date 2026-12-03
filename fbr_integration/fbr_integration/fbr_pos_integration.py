@@ -82,7 +82,7 @@ def on_submit_fbr_pos_invoice(invoice, method=None):
 		frappe.msgprint(_(
 			"FBR POS Invoice Number could not be generated because of a connection error to the FBR POS Service.<br><br>"
 			"System will attempt to generate FBR POS Invoice Number again in the background. "
-			"You can also retry manually by clicking the 'Sync FBR POS Invoice' button."
+			"You can also retry manually by clicking the 'Post FBR POS Invoice' button."
 		), title=_("FBR POS Service Connection Failed"))
 
 

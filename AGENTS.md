@@ -37,8 +37,8 @@ crm and frappe, never an app above it. Client print formats use its QR code help
 - **Posted invoices stay final.** An invoice with an FBR number can't be cancelled; corrections go through a credit
   note. Don't loosen that outside developer mode.
 - **Branch** from `version-15` and target `version-15` in pull requests.
-- **Style**: tabs and double quotes in new code. Name functions for what they do, and comment only what the code
-  doesn't make clear.
+- **Style**: tabs and double quotes in new code. Code conventions (comments, names, rounding, form scripts, …)
+  follow [erpnext's `AGENTS.md`](https://github.com/ParaLogicTech/erpnext/blob/version-15/AGENTS.md#conventions).
 - **Tests**: there is no maintained test suite. Check changes on a site with the sandbox, with console scripts that
   roll back and in the Desk.
 - **Patches** go in `fbr_integration/patches.txt` and must be idempotent. Keep old patches.

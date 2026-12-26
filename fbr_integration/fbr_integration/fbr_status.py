@@ -4,7 +4,11 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, cstr, get_datetime, now_datetime
 
-from fbr_integration.fbr_integration.fbr_di_integration import check_fbr_di_enabled, is_fbr_di_paused, is_fbr_di_realtime
+from fbr_integration.fbr_integration.fbr_di_integration import (
+	check_fbr_di_enabled,
+	is_fbr_di_paused,
+	is_fbr_di_realtime,
+)
 from fbr_integration.fbr_integration.fbr_pos_integration import check_fbr_pos_enabled
 
 REJECTED_ERROR_TYPES = ("FBR DI Error", "FBR POS Error")

@@ -83,7 +83,7 @@ class TestFBRPOSValues(FBRPOSTestCase):
 		self.assertEqual(make_tax_invoice(has_stin=0).is_fbr_pos_invoice, 0)
 
 		untaxed = make_tax_invoice(taxes=[])
-		self.assertEqual((untaxed.is_fbr_pos_invoice, untaxed.fbr_pos_items, untaxed.fbr_pos_id), (0, [], 0))
+		self.assertEqual((untaxed.is_fbr_pos_invoice, untaxed.fbr_pos_items, untaxed.fbr_pos_id), (0, [], None))
 
 		no_tax = make_item_tax_template("_Test FBR No Tax", {SALES_TAX: 0})
 		invoice = make_tax_invoice([(ITEM, 1, 100), (ITEM, 1, 200, {"item_tax_template": no_tax})])

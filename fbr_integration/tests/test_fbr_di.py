@@ -516,7 +516,7 @@ class TestFBRDIPosting(FBRDITestCase):
 		di.sync_fbr_di_invoice(invoice.name)
 		invoice.reload()
 
-		copy = frappe.copy_doc(invoice)
+		copy = frappe.copy_doc(invoice, ignore_no_copy=False)
 		self.assertFalse(copy.fbr_di_invoice_no or copy.fbr_di_qrcode or copy.fbr_di_json_data)
 
 	def test_posting_role(self):

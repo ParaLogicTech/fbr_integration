@@ -37,10 +37,15 @@ crm and frappe, never an app above it. Client print formats use its QR code help
 - **Posted invoices stay final.** An invoice with an FBR number can't be cancelled; corrections go through a credit
   note. Don't loosen that outside developer mode.
 - **Branch** from `version-15` and target `version-15` in pull requests.
-- **Style**: tabs and double quotes in new code. Code conventions (comments, names, rounding, form scripts, …)
-  follow [erpnext's `AGENTS.md`](https://github.com/ParaLogicTech/erpnext/blob/version-15/AGENTS.md#conventions).
-- **Tests**: there is no maintained test suite. Check changes on a site with the sandbox, with console scripts that
-  roll back and in the Desk.
+- **Style**: tabs, double quotes. ruff `check --fix` and ESLint (with ESLint Stylistic) fix `.py` and `.js` files but
+  don't reformat them. Run `pre-commit install` once per checkout. Code conventions (comments, names, rounding, form
+  scripts, …) follow [erpnext's `AGENTS.md`](https://github.com/ParaLogicTech/erpnext/blob/version-15/AGENTS.md#conventions).
+- **Whitelisted methods** are for desk users (`desk_only_whitelist` in `hooks.py`).
+- **Tests** go in `fbr_integration/tests/`. Extend `FBRTestCase` (`utils.py` there), which simulates FBR's replies and
+  lets no request through: tests never contact FBR, its sandbox included. The Digital Invoicing replies follow FBR's
+  real format, the FBR POS ones only what the code reads. Run them with
+  `bench --site <test-site> run-tests --app fbr_integration` on a site with only this app and the apps it needs, never
+  on a copy of a client's site.
 - **Patches** go in `fbr_integration/patches.txt` and must be idempotent. Keep old patches.
 - **DocType changes**: save through the Desk or `bench console` in developer mode, which exports the JSON. Don't
   hand-edit DocType JSON.

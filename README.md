@@ -6,6 +6,10 @@
 <div align="center">
 	<a target="_blank" href="#license" title="License: GPL v3"><img src="https://img.shields.io/badge/License-GPLv3-success.svg"></a>
 	<a target="_blank" href="https://www.python.org/downloads/" title="Python version"><img src="https://img.shields.io/badge/python-%3E=_3.11-success.svg"></a>
+	<a href="https://github.com/ParaLogicTech/fbr_integration/actions/workflows/server-tests.yml"><img src="https://github.com/ParaLogicTech/fbr_integration/actions/workflows/server-tests.yml/badge.svg?branch=version-15"></a>
+	<a href="https://codecov.io/gh/ParaLogicTech/fbr_integration"><img src="https://codecov.io/gh/ParaLogicTech/fbr_integration/branch/version-15/graph/badge.svg"></a>
+	<a href="https://github.com/ParaLogicTech/fbr_integration/actions/workflows/linters.yml"><img src="https://github.com/ParaLogicTech/fbr_integration/actions/workflows/linters.yml/badge.svg"></a>
+	<a href="https://github.com/ParaLogicTech/fbr_integration/actions/workflows/codeql.yml"><img src="https://github.com/ParaLogicTech/fbr_integration/actions/workflows/codeql.yml/badge.svg?branch=version-15"></a>
 </div>
 
 FBR Integration (app name `fbr_integration`) reports sales tax invoices to Pakistan's Federal Board of Revenue (FBR).
@@ -121,8 +125,8 @@ Python 3.11+. `version-15` is the only maintained branch.
 ## Contributing
 
 1. Branch from `version-15` and open a pull request against `version-15` on this repository.
-2. There is no test suite yet. Test changes on a site with the FBR Digital Invoicing sandbox, and never against FBR's
-   live services.
+2. Run `pre-commit install` once per checkout, and add tests for what you change. The tests simulate FBR's replies and
+   never contact FBR. When checking by hand, use the FBR Digital Invoicing sandbox, never FBR's live services.
 3. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) (`fix: …`, `feat: …`), and so do
    pull request titles: they decide the next version.
 4. Fill in the "Release notes" section of the pull request template for changes users will notice, in plain words for

@@ -68,7 +68,7 @@ def validate_fbr_di_invoice(invoice, method=None):
 
 
 @frappe.whitelist()
-def refresh_fbr_di_values(invoice):
+def refresh_fbr_di_values(invoice: str | dict):
 	if isinstance(invoice, str):
 		invoice = frappe.parse_json(invoice)
 
@@ -825,7 +825,7 @@ def log_fbr_di_request(
 
 
 @frappe.whitelist()
-def sync_fbr_di_invoice(sales_invoice):
+def sync_fbr_di_invoice(sales_invoice: str):
 	check_fbr_di_enabled(throw=True)
 
 	if is_fbr_di_paused():

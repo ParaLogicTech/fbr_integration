@@ -403,7 +403,7 @@ def get_item_invoice_type(item, invoice, as_str=False):
 
 
 @frappe.whitelist()
-def sync_fbr_pos_invoice(sales_invoice):
+def sync_fbr_pos_invoice(sales_invoice: str):
 	check_fbr_pos_enabled(throw=True)
 
 	invoice = frappe.get_doc("Sales Invoice", sales_invoice)

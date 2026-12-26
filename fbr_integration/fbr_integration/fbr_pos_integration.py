@@ -78,6 +78,7 @@ def on_submit_fbr_pos_invoice(invoice, method=None):
 	if invoice.get("fbr_pos_invoice_no") and invoice.amended_from:
 		return
 
+	frappe.flags.fbr_pos_connection_error = False
 	ignore_connection_error = cint(frappe.get_cached_value("FBR POS Settings", None, "ignore_connection_error_on_submit"))
 	post_fbr_pos_invoice(invoice, ignore_connection_error=ignore_connection_error, auto_commit=True)
 	if frappe.flags.fbr_pos_connection_error:
@@ -465,11 +466,14 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 		auth_token = fbr_pos_settings.get_password("post_invoice_auth_token")
 		headers["Authorization"] = "Bearer {0}".format(auth_token)
 
+	r = None
 	try:
 		r = requests.post(url, json=data, headers=headers, timeout=10)
 		r.raise_for_status()
 
 		response_json = r.json()
+		if not isinstance(response_json, dict):
+			response_json = {}
 
 		response_code = response_json.get("Code")
 		response_message = response_json.get("Response")
@@ -517,7 +521,7 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 			), exc=FBRConnectionError)
 
 	except requests.exceptions.HTTPError as err:
-		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number,
+		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
 			error_type="HTTP Error")
 		frappe.flags.fbr_pos_connection_error = True
 		if not ignore_connection_error:
@@ -526,7 +530,7 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 			), exc=FBRRequestError)
 
 	except requests.exceptions.RequestException as err:
-		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number,
+		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
 			error_type="Request Error")
 		frappe.flags.fbr_pos_connection_error = True
 		if not ignore_connection_error:

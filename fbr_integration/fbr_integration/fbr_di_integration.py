@@ -508,17 +508,20 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 	log = log_fbr_di_request("Queued", sales_invoice, data, invoice_number,
 		for_validate=for_validate, auto_commit=auto_commit)
 
+	r = None
 	try:
 		r = requests.post(url, json=data, headers=headers, timeout=60 if for_validate else 120)
 		r.raise_for_status()
 
 		response_json = r.json()
+		if not isinstance(response_json, dict):
+			response_json = {}
 
 		invoice_number = response_json.get("invoiceNumber")
-		parent_response = response_json.get("validationResponse", {})
+		parent_response = response_json.get("validationResponse") or {}
 		parent_status_code = parent_response.get("statusCode")
 		parent_error_message = parent_response.get("error")
-		parent_error_code = parent_response.get("error_code")
+		parent_error_code = parent_response.get("errorCode")
 
 		# Parent Level Error Message
 		if parent_error_message or parent_error_code:
@@ -529,12 +532,12 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 			), exc=FBRResponseError)
 
 		# Row Level Errors
-		child_responses = parent_response.get("invoiceStatuses", [])
+		child_responses = parent_response.get("invoiceStatuses") or []
 		for child_response in child_responses:
 			child_idx = child_response.get("itemSNo")
 			child_status_code = child_response.get("statusCode")
 			child_error_message = child_response.get("error")
-			child_error_code = child_response.get("error_code")
+			child_error_code = child_response.get("errorCode")
 
 			if child_error_message or child_error_code:
 				log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
@@ -579,14 +582,14 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 		), exc=FBRConnectionError)
 
 	except requests.exceptions.HTTPError as err:
-		log_fbr_di_request("Failed", sales_invoice, data, invoice_number,
+		log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 			error_type="HTTP Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 		frappe.throw(_("An HTTP error occurred while connecting to the <b>FBR Digital Invoicing Service</b>:<br>{0}").format(
 			err,
 		), exc=FBRRequestError)
 
 	except requests.exceptions.RequestException as err:
-		log_fbr_di_request("Failed", sales_invoice, data, invoice_number,
+		log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 			error_type="Request Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 		frappe.throw(_("Request to <b>FBR Digital Invoicing Service</b> failed:<br>{0}").format(
 			err,
@@ -625,7 +628,7 @@ def get_item_qty_and_uom(item, customs_tariff_number):
 		use_uom = item.uom
 	else:
 		qty = flt(item.stock_qty)
-		use_uom = flt(item.stock_uom)
+		use_uom = item.stock_uom
 
 	validate_conversion = item.docstatus == 1
 

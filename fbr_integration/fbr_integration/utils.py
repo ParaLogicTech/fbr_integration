@@ -81,7 +81,7 @@ def log_fbr_request(
 		sales_invoice=sales_invoice,
 		data=data,
 		invoice_number=invoice_number,
-		response_json=response.text if response else None,
+		response_json=response.text if response is not None else None,
 		error_type=error_type,
 		error=error,
 		existing_log=existing_log,

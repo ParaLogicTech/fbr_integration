@@ -278,7 +278,7 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		invoice = make_tax_invoice(submit=True)
 		invoice.reload()
 		frappe.db.savepoint("before_cancel")
-		self.assertRaises(frappe.ValidationError, invoice.cancel)
+		self.assertRaisesRegex(frappe.ValidationError, "already posted", invoice.cancel)
 		frappe.db.rollback(save_point="before_cancel")
 
 		self.make_unposted_invoice().cancel()

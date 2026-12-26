@@ -180,12 +180,23 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 
 	def test_logs_are_written_before_the_form_reloads(self):
 		with patch.object(pos, "log_fbr_request", wraps=pos.log_fbr_request) as log_request:
+			def check_log(auto_commit, enqueue):
+				kwargs = log_request.call_args.kwargs
+				self.assertEqual((kwargs["auto_commit"], kwargs["enqueue"]), (auto_commit, enqueue))
+
+			# Submitted anyway: saved with the invoice
 			invoice = self.make_unposted_invoice()
-			self.assertTrue(log_request.call_args.kwargs["enqueue"])
+			check_log(auto_commit=False, enqueue=False)
 
 			self.reply(POST_URL, get_rejected_reply("POSID is not registered"))
 			self.assertRaises(FBRResponseError, pos.sync_fbr_pos_invoice, invoice.name)
-			self.assertFalse(log_request.call_args.kwargs["enqueue"])
+			check_log(auto_commit=True, enqueue=False)
+
+			# A failed submission is rolled back, but not its log
+			draft = make_tax_invoice()
+			self.reply(POST_URL, get_rejected_reply("POSID is not registered"))
+			self.assertRaises(FBRResponseError, draft.submit)
+			check_log(auto_commit=True, enqueue=True)
 
 	def test_number_is_committed_with_the_log(self):
 		invoice = self.make_unposted_invoice()

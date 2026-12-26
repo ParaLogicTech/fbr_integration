@@ -114,6 +114,13 @@ class TestFBRDIStatus(FBRDITestCase):
 		status = self.fail_to_post(invoice, requests.exceptions.ConnectTimeout("Connection timed out."))
 		self.assertEqual(status.status, "Not Reached")
 
+	def test_logs_of_a_deleted_invoice(self):
+		invoice = make_tax_invoice(submit=True)
+		log = di.log_fbr_di_request("Failed", invoice.name, {}, error_type="FBR DI Error")
+		self.assertEqual(self.get_status(invoice).status, "Rejected")
+		log.db_set("creation", add_to_date(invoice.creation, minutes=-10), update_modified=False)
+		self.assertEqual(self.get_status(invoice).status, "Not Posted")
+
 	def test_request_without_a_result(self):
 		invoice = make_tax_invoice(submit=True)
 		log = di.log_fbr_di_request("Queued", invoice.name, {})
@@ -124,7 +131,8 @@ class TestFBRDIStatus(FBRDITestCase):
 
 	def test_reasons(self):
 		self.assertEqual(get_rejection_reasons(json.dumps(get_rejected_reply("", "0074"))), ["0074"])
-		for output in (None, "", "<html>", "[]", "{}"):
+		for output in (None, "", "<html>", "[]", "{}", '{"validationResponse": "Error"}',
+			'{"validationResponse": {"invoiceStatuses": ["Error"]}}'):
 			self.assertEqual(get_rejection_reasons(output), [])
 
 

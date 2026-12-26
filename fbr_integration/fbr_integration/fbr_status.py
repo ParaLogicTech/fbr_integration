@@ -75,6 +75,8 @@ def get_last_request(invoice, service, posted=False):
 		"integration_request_service": service,
 		"reference_doctype": invoice.doctype,
 		"reference_docname": invoice.name,
+		# A deleted invoice's name can be used again, and its logs stay
+		"creation": [">=", invoice.creation],
 		"status": "Completed" if posted else ["in", ["Queued", "Completed", "Failed"]],
 	}, ["status", "modified", "request_id", "request_description", "output", "error"], order_by="creation desc", limit=1)
 	return logs[0] if logs else None
@@ -109,7 +111,10 @@ def get_rejection_reasons(output):
 	if reply.get("Errors") or reply.get("Response"):
 		return [cstr(d) for d in (reply.get("Errors"), reply.get("Response")) if d]
 
-	validation = reply.get("validationResponse") or {}
+	validation = reply.get("validationResponse")
+	if not isinstance(validation, dict):
+		return []
+
 	reason = validation.get("error") or validation.get("errorCode")
 	if reason:
 		return [cstr(reason)]
@@ -117,5 +122,5 @@ def get_rejection_reasons(output):
 	return [
 		_("Row #{0}: {1}").format(row.get("itemSNo"), row.get("error") or row.get("errorCode"))
 		for row in validation.get("invoiceStatuses") or []
-		if row.get("error") or row.get("errorCode")
+		if isinstance(row, dict) and (row.get("error") or row.get("errorCode"))
 	]

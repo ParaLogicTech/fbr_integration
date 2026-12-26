@@ -123,7 +123,21 @@ Python 3.11+. `version-15` is the only maintained branch.
 1. Branch from `version-15` and open a pull request against `version-15` on this repository.
 2. There is no test suite yet. Test changes on a site with the FBR Digital Invoicing sandbox, and never against FBR's
    live services.
-3. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) (`fix: …`, `feat: …`).
+3. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org) (`fix: …`, `feat: …`), and so do
+   pull request titles: they decide the next version.
+4. Fill in the "Release notes" section of the pull request template for changes users will notice, in plain words for
+   System Managers.
+
+## Releases
+
+Versions are `15.MINOR.PATCH`, numbered by this repository. On each day with new merges into `version-15`, the
+Prepare Release workflow opens a release pull request:
+- a minor release when a merged pull request's title starts with `feat`, a patch release otherwise;
+- the merged pull requests' release notes, collected into `fbr_integration/change_log/v15/v15_MINOR_PATCH.md`. Edit them
+  in the release pull request if needed, keeping each item on one line (GitHub's release page shows every line break).
+  System Managers see them after their site is updated.
+
+Merging it publishes the [GitHub release](https://github.com/ParaLogicTech/fbr_integration/releases).
 
 ## License
 

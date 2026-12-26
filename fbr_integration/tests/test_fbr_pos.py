@@ -55,7 +55,7 @@ class FBRPOSTestCase(FBRTestCase):
 
 	def make_unposted_invoice(self, **values):
 		"""Submitted while the FBR POS service can't be reached"""
-		self.reply(POST_URL, requests.exceptions.ConnectionError("Connection refused"))
+		self.reply(POST_URL, requests.exceptions.ConnectionError("NewConnectionError: Connection refused"))
 		return make_tax_invoice(submit=True, **values)
 
 
@@ -270,6 +270,22 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		self.assertFalse(frappe.db.get_value("Sales Invoice", failing.name, "fbr_pos_invoice_no"))
 		self.assertEqual(frappe.db.get_value("Sales Invoice", posted.name, "fbr_pos_invoice_no"), FBR_NUMBER)
 		self.assertTrue(frappe.db.exists("Error Log", {"reference_doctype": "Sales Invoice", "reference_name": failing.name}))
+
+	def test_unclear_answers_are_not_retried(self):
+		self.reply(POST_URL, requests.exceptions.ReadTimeout("Read timed out."))
+		unclear = make_tax_invoice(submit=True)
+		self.assertIn("no clear answer", frappe.message_log[-1].message)
+		not_reached = self.make_unposted_invoice()
+
+		self.reply(POST_URL, get_accepted_reply())
+		pos.post_fbr_pos_invoices_without_number()
+		self.assertEqual(len(self.replies.calls), 3)
+		self.assertTrue(frappe.db.get_value("Sales Invoice", not_reached.name, "fbr_pos_invoice_no"))
+		self.assertFalse(frappe.db.get_value("Sales Invoice", unclear.name, "fbr_pos_invoice_no"))
+
+		# But still by a person
+		self.reply(POST_URL, get_accepted_reply("123456TEST0000002"))
+		self.assertEqual(pos.sync_fbr_pos_invoice(unclear.name), "123456TEST0000002")
 
 	def test_disabled(self):
 		invoice = self.make_unposted_invoice()

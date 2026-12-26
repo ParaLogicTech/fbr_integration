@@ -866,9 +866,14 @@ def sync_fbr_di_invoice(sales_invoice: str):
 
 @frappe.task(queue="long")
 def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False):
+	from fbr_integration.fbr_integration.fbr_status import can_retry
+
 	invoice = frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
 	if not ignore_permissions:
 		check_fbr_di_posting_permission(invoice)
+	elif not can_retry(invoice, "FBR DI"):
+		# The hourly job tried it first
+		return None
 
 	invoice_number = post_fbr_di_invoice_data(invoice, auto_commit=True)
 	return invoice_number
@@ -884,6 +889,8 @@ def check_fbr_di_posting_permission(invoice):
 
 # called by scheduler
 def post_fbr_di_invoices_without_number():
+	from fbr_integration.fbr_integration.fbr_status import can_retry
+
 	if not check_fbr_di_enabled():
 		return
 	if not is_fbr_di_realtime():
@@ -896,12 +903,21 @@ def post_fbr_di_invoices_without_number():
 		from `tabSales Invoice`
 		where docstatus = 1 and is_fbr_di_invoice = 1 and (fbr_di_invoice_no = '' or fbr_di_invoice_no is null)
 		order by posting_date, posting_time, creation
-		limit 10
 	""")
 
+	tried = 0
 	for name in pending_invoices:
+		if tried >= 10:
+			break
+
 		try:
+			# Unlocks the last invoice, and shows what other jobs saved since
+			frappe.db.commit()
 			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
+			if not can_retry(invoice, "FBR DI"):
+				continue
+
+			tried += 1
 			post_fbr_di_invoice_data(invoice, auto_commit=True)
 		except Exception:
 			frappe.db.rollback()

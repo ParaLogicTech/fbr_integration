@@ -4,11 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, cstr, get_datetime, now_datetime
 
-from fbr_integration.fbr_integration.fbr_di_integration import (
-	check_fbr_di_enabled,
-	is_fbr_di_paused,
-	is_fbr_di_realtime,
-)
+from fbr_integration.fbr_integration.fbr_di_integration import check_fbr_di_enabled, is_fbr_di_paused
 from fbr_integration.fbr_integration.fbr_pos_integration import check_fbr_pos_enabled
 
 REJECTED_ERROR_TYPES = ("FBR DI Error", "FBR POS Error")
@@ -18,6 +14,9 @@ UNREACHABLE_ERRORS = ("ConnectTimeout", "NewConnectionError", "NameResolutionErr
 
 # FBR refused the security token, so it didn't read the invoice
 UNAUTHORIZED_ERRORS = ("401 Client Error", "403 Client Error")
+
+# FBR can't have registered the invoice, so it can be posted again without asking anyone
+RETRY_STATUSES = ("Not Posted", "Not Reached", "Not Authorized", "Rejected")
 
 # Longer than a request can take
 QUEUED_MINUTES = 5
@@ -35,21 +34,24 @@ def get_fbr_status(invoice):
 	out = []
 	if cint(invoice.get("is_fbr_di_invoice")):
 		out.append(get_service_status(invoice, "FBR DI", invoice.get("fbr_di_invoice_no"), check_fbr_di_enabled(),
-			is_fbr_di_paused(), is_fbr_di_realtime()))
+			is_fbr_di_paused()))
 	if cint(invoice.get("is_fbr_pos_invoice")):
-		out.append(get_service_status(invoice, "FBR POS", invoice.get("fbr_pos_invoice_no"), check_fbr_pos_enabled(),
-			auto_retry=True))
+		out.append(get_service_status(invoice, "FBR POS", invoice.get("fbr_pos_invoice_no"), check_fbr_pos_enabled()))
 
 	return [d for d in out if d]
 
 
-def get_service_status(invoice, service, invoice_number, enabled, paused=False, auto_retry=False):
+def can_retry(invoice, service):
+	"""Whether an invoice without a number can be posted in the background"""
+	return get_service_status(invoice, service, None, enabled=True).status in RETRY_STATUSES
+
+
+def get_service_status(invoice, service, invoice_number, enabled, paused=False):
 	log = get_last_request(invoice, service, posted=bool(invoice_number))
 	status = frappe._dict({
 		"service": service,
 		"invoice_number": invoice_number,
 		"time": log.modified if log else None,
-		"auto_retry": bool(auto_retry),
 	})
 
 	if invoice_number:

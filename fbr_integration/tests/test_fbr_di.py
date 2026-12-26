@@ -567,6 +567,42 @@ class TestFBRDIPosting(FBRDITestCase):
 		self.assertEqual(self.get_sent()["sourceInvoiceNo"], failing.name)
 		self.assertEqual(len(self.replies.calls), 3)
 
+	def test_unclear_answers_are_not_retried(self):
+		unclear = make_tax_invoice(submit=True)
+		self.reply(POST_URL, requests.exceptions.ReadTimeout("Read timed out."))
+		self.assertRaises(FBRConnectionError, di.sync_fbr_di_invoice, unclear.name)
+
+		not_saved = make_tax_invoice(submit=True)
+		di.log_fbr_di_request("Completed", not_saved.name, {}, FBR_NUMBER)
+		being_posted = make_tax_invoice(submit=True)
+		di.log_fbr_di_request("Queued", being_posted.name, {})
+		not_reached = make_tax_invoice(submit=True)
+		self.reply(POST_URL, requests.exceptions.ConnectTimeout("Connection timed out."))
+		self.assertRaises(FBRConnectionError, di.sync_fbr_di_invoice, not_reached.name)
+
+		self.change_settings(is_realtime=1)
+		self.reply(POST_URL, get_accepted_reply())
+		di.post_fbr_di_invoices_without_number()
+		self.assertEqual(len(self.replies.calls), 3)
+		self.assertEqual(self.get_sent()["sourceInvoiceNo"], not_reached.name)
+
+		# Nor by the job queued on submit, but still by a person
+		self.assertIsNone(di._sync_fbr_di_invoice(unclear.name, ignore_permissions=True))
+		self.assertEqual(len(self.replies.calls), 3)
+		self.reply(POST_URL, get_accepted_reply("7654321DITEST000002"))
+		self.assertEqual(di.sync_fbr_di_invoice(unclear.name), "7654321DITEST000002")
+
+	def test_unclear_invoices_do_not_hold_up_others(self):
+		for _i in range(10):
+			invoice = make_tax_invoice(submit=True)
+			di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout")
+
+		invoice = make_tax_invoice(submit=True)
+		self.change_settings(is_realtime=1)
+		self.reply(POST_URL, get_accepted_reply())
+		di.post_fbr_di_invoices_without_number()
+		self.assertEqual(self.get_sent()["sourceInvoiceNo"], invoice.name)
+
 	def test_cancel(self):
 		invoice = make_tax_invoice(submit=True)
 		self.reply(POST_URL, get_accepted_reply())

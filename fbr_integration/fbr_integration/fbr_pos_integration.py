@@ -71,6 +71,8 @@ def before_cancel_fbr_pos_invoice(invoice, method=None):
 
 
 def on_submit_fbr_pos_invoice(invoice, method=None):
+	from fbr_integration.fbr_integration.fbr_status import can_retry
+
 	if not check_fbr_pos_enabled():
 		return
 
@@ -81,7 +83,12 @@ def on_submit_fbr_pos_invoice(invoice, method=None):
 	frappe.flags.fbr_pos_connection_error = False
 	ignore_connection_error = cint(frappe.get_cached_value("FBR POS Settings", None, "ignore_connection_error_on_submit"))
 	post_fbr_pos_invoice(invoice, ignore_connection_error=ignore_connection_error, auto_commit=True, enqueue_logs=True)
-	if frappe.flags.fbr_pos_connection_error:
+	if frappe.flags.fbr_pos_connection_error and not can_retry(invoice, "FBR POS"):
+		frappe.msgprint(_(
+			"The FBR POS Service gave no clear answer, so it may have registered this invoice.<br><br>"
+			"Check with FBR before posting it again by clicking the 'Post FBR POS Invoice' button.",
+		), title=_("No Clear Answer From FBR POS Service"))
+	elif frappe.flags.fbr_pos_connection_error:
 		frappe.msgprint(_(
 			"FBR POS Invoice Number could not be generated because of a connection error to the FBR POS Service.<br><br>"
 			"System will attempt to generate FBR POS Invoice Number again in the background. "
@@ -144,6 +151,8 @@ def reset_values_for_not_fbr_pos(invoice):
 
 # called by scheduler
 def post_fbr_pos_invoices_without_number():
+	from fbr_integration.fbr_integration.fbr_status import can_retry
+
 	if not check_fbr_pos_enabled():
 		return
 
@@ -152,12 +161,21 @@ def post_fbr_pos_invoices_without_number():
 		from `tabSales Invoice`
 		where docstatus = 1 and is_fbr_pos_invoice = 1 and (fbr_pos_invoice_no = '' or fbr_pos_invoice_no is null)
 		order by posting_date, posting_time, creation
-		limit 100
 	""")
 
+	tried = 0
 	for name in failed_invoices:
+		if tried >= 100:
+			break
+
 		try:
+			# Unlocks the last invoice, and shows what other jobs saved since
+			frappe.db.commit()
 			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
+			if not can_retry(invoice, "FBR POS"):
+				continue
+
+			tried += 1
 			post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True)
 		except Exception:
 			frappe.db.rollback()

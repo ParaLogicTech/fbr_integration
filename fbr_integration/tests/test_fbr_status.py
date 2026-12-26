@@ -81,16 +81,6 @@ class TestFBRDIStatus(FBRDITestCase):
 
 		self.assertEqual(self.fail_to_post(invoice, "Error", status=500).status, "No Clear Answer")
 
-	def test_no_clear_answer_is_posted_again(self):
-		invoice = make_tax_invoice(submit=True)
-		self.reply(POST_URL, requests.exceptions.ReadTimeout("Read timed out."))
-		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name)
-		self.assertFalse(self.get_status(invoice).auto_retry)
-		self.change_settings(is_realtime=1)
-		self.assertTrue(self.get_status(invoice).auto_retry)
-		self.change_settings(pause_posting=1)
-		self.assertFalse(self.get_status(invoice).auto_retry)
-
 	def test_refused_token(self):
 		invoice = make_tax_invoice(submit=True)
 		self.assertEqual(self.fail_to_post(invoice, "Unauthorized", status=401).status, "Not Authorized")
@@ -139,7 +129,7 @@ class TestFBRDIStatus(FBRDITestCase):
 class TestFBRPOSStatus(FBRPOSTestCase):
 	def test_status(self):
 		invoice = self.make_unposted_invoice()
-		self.assertEqual(get_fbr_status(invoice)[0].status, "No Clear Answer")
+		self.assertEqual(get_fbr_status(invoice)[0].status, "Not Reached")
 
 		self.reply(POS_URL, get_rejected_pos_reply("POSID is not registered"))
 		self.assertRaises(FBRRequestError, pos.sync_fbr_pos_invoice, invoice.name)

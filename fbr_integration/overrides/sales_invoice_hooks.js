@@ -22,8 +22,6 @@ frappe.ui.form.on("Sales Invoice", {
 			const time = d.time ? frappe.datetime.str_to_user(d.time) : "";
 			const reasons = (d.reasons || []).map((reason) => frappe.utils.escape_html(reason)).join("<br>");
 
-			const unclear = __("No clear answer from FBR. It may have registered this invoice.");
-
 			const [message, color] = {
 				"Posted": [__("Posted as {0}", [frappe.utils.escape_html(d.invoice_number).bold()]), "green"],
 				"Posting": [__("Being posted"), "orange"],
@@ -39,9 +37,7 @@ frappe.ui.form.on("Sales Invoice", {
 					"red",
 				],
 				"No Clear Answer": [
-					d.auto_retry
-						? `${unclear} ${__("It will be posted again within the hour, so check with FBR now.")}`
-						: `${unclear} ${__("Check with FBR before posting it again.")}`,
+					__("No clear answer from FBR. It may have registered this invoice. Check with FBR before posting it again."),
 					"red",
 				],
 			}[d.status];

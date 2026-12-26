@@ -80,7 +80,7 @@ def on_submit_fbr_pos_invoice(invoice, method=None):
 
 	frappe.flags.fbr_pos_connection_error = False
 	ignore_connection_error = cint(frappe.get_cached_value("FBR POS Settings", None, "ignore_connection_error_on_submit"))
-	post_fbr_pos_invoice(invoice, ignore_connection_error=ignore_connection_error, auto_commit=True)
+	post_fbr_pos_invoice(invoice, ignore_connection_error=ignore_connection_error, auto_commit=True, enqueue_logs=True)
 	if frappe.flags.fbr_pos_connection_error:
 		frappe.msgprint(_(
 			"FBR POS Invoice Number could not be generated because of a connection error to the FBR POS Service.<br><br>"
@@ -418,7 +418,7 @@ def sync_fbr_pos_invoice(sales_invoice: str):
 	return invoice_number
 
 
-def post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True):
+def post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True, enqueue_logs=False):
 	if not check_fbr_pos_enabled():
 		return
 	if not invoice.meta.has_field("is_fbr_pos_invoice"):
@@ -433,7 +433,8 @@ def post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=Tru
 	invoice_data = get_invoice_data(invoice)
 	json_data = json.dumps(invoice_data)
 
-	invoice_number = push_invoice_data(invoice_data, invoice.name, ignore_connection_error=ignore_connection_error)
+	invoice_number = push_invoice_data(invoice_data, invoice.name, ignore_connection_error=ignore_connection_error,
+		enqueue_logs=enqueue_logs)
 
 	if invoice_number:
 		qrcode_svg = get_invoice_qrcode_svg(invoice_number)
@@ -451,7 +452,8 @@ def post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=Tru
 	return invoice_number
 
 
-def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
+def push_invoice_data(data, sales_invoice, ignore_connection_error=False, enqueue_logs=False):
+	"""enqueue_logs: keep the log of a failed submission, without committing the invoice"""
 	invoice_number = None
 
 	fbr_pos_settings = frappe.get_cached_doc("FBR POS Settings", None)
@@ -483,27 +485,27 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 
 		if errors:
 			log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
-				error_type="FBR POS Error")
+				error_type="FBR POS Error", enqueue=enqueue_logs)
 			frappe.throw(_("An error occurred while generating <b>FBR POS Invoice</b>:<br>{0}{1}").format(
 				errors, response_html,
 			), exc=FBRResponseError)
 
 		if response_code != "100":
 			log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
-				error_type="Invalid Response Code")
+				error_type="Invalid Response Code", enqueue=enqueue_logs)
 			frappe.throw(_("Received an invalid response while generating <b>FBR POS Invoice</b>{0}").format(
 				response_html,
 			), exc=FBRResponseError)
 
 		if not invoice_number or invoice_number == "Not Available":
 			log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
-				error_type="Invoice Number Not Available")
+				error_type="Invoice Number Not Available", enqueue=enqueue_logs)
 			frappe.throw(_("FBR POS Invoice Number was not provided by <b>FBR POS Service</b>"),
 				exc=FBRResponseError)
 
 	except requests.exceptions.ConnectionError as err:
 		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number,
-			error_type="Connection Error")
+			error_type="Connection Error", enqueue=enqueue_logs)
 		frappe.flags.fbr_pos_connection_error = True
 		if not ignore_connection_error:
 			frappe.throw(_("Could not connect to <b>FBR POS Service</b>:<br>{0}").format(
@@ -512,7 +514,7 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 
 	except requests.exceptions.Timeout as err:
 		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number,
-			error_type="Connection Timeout")
+			error_type="Connection Timeout", enqueue=enqueue_logs)
 		frappe.flags.fbr_pos_connection_error = True
 		if not ignore_connection_error:
 			frappe.throw(_("Connection to <b>FBR POS Service</b> timed out:<br>{0}").format(
@@ -521,7 +523,7 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 
 	except requests.exceptions.HTTPError as err:
 		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
-			error_type="HTTP Error")
+			error_type="HTTP Error", enqueue=enqueue_logs)
 		frappe.flags.fbr_pos_connection_error = True
 		if not ignore_connection_error:
 			frappe.throw(_("An HTTP error occurred while connecting to the <b>FBR POS Service</b>:<br>{0}").format(
@@ -530,7 +532,7 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 
 	except requests.exceptions.RequestException as err:
 		log_fbr_pos_request("Failed", sales_invoice, data, invoice_number, r,
-			error_type="Request Error")
+			error_type="Request Error", enqueue=enqueue_logs)
 		frappe.flags.fbr_pos_connection_error = True
 		if not ignore_connection_error:
 			frappe.throw(_("Request to <b>FBR POS Service</b> failed:<br>{0}").format(
@@ -538,7 +540,11 @@ def push_invoice_data(data, sales_invoice, ignore_connection_error=False):
 			), exc=FBRRequestError)
 
 	else:
-		log_fbr_pos_request("Completed", sales_invoice, data, invoice_number, r)
+		# Committed with the log, which unlocks the invoice
+		if not enqueue_logs:
+			frappe.db.set_value("Sales Invoice", sales_invoice, "fbr_pos_invoice_no", invoice_number)
+
+		log_fbr_pos_request("Completed", sales_invoice, data, invoice_number, r, enqueue=enqueue_logs)
 
 	return invoice_number
 
@@ -550,6 +556,7 @@ def log_fbr_pos_request(
 	invoice_number=None,
 	response=None,
 	error_type=None,
+	enqueue=False,
 ):
 	return log_fbr_request(
 		service="FBR POS",
@@ -560,7 +567,7 @@ def log_fbr_pos_request(
 		response=response,
 		error_type=error_type,
 		auto_commit=True,
-		enqueue=True,
+		enqueue=enqueue,
 	)
 
 

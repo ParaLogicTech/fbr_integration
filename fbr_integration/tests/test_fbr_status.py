@@ -81,6 +81,34 @@ class TestFBRDIStatus(FBRDITestCase):
 
 		self.assertEqual(self.fail_to_post(invoice, "Error", status=500).status, "No Clear Answer")
 
+	def test_no_clear_answer_is_posted_again(self):
+		invoice = make_tax_invoice(submit=True)
+		self.reply(POST_URL, requests.exceptions.ReadTimeout("Read timed out."))
+		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name)
+		self.assertFalse(self.get_status(invoice).auto_retry)
+		self.change_settings(is_realtime=1)
+		self.assertTrue(self.get_status(invoice).auto_retry)
+		self.change_settings(pause_posting=1)
+		self.assertFalse(self.get_status(invoice).auto_retry)
+
+	def test_refused_token(self):
+		invoice = make_tax_invoice(submit=True)
+		self.assertEqual(self.fail_to_post(invoice, "Unauthorized", status=401).status, "Not Authorized")
+
+	def test_number_not_saved(self):
+		invoice = make_tax_invoice(submit=True)
+		di.log_fbr_di_request("Completed", invoice.name, {}, FBR_NUMBER)
+		status = self.get_status(invoice)
+		self.assertEqual((status.status, status.invoice_number), ("Number Not Saved", FBR_NUMBER))
+
+	def test_older_rejection_log(self):
+		# Rejections with only an error code used to be logged as an invalid response
+		invoice = make_tax_invoice(submit=True)
+		log = di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Invalid Response Code")
+		log.db_set("output", json.dumps(get_rejected_reply("", "0074")))
+		status = self.get_status(invoice)
+		self.assertEqual((status.status, status.reasons), ("Rejected", ["0074"]))
+
 	def test_not_reached(self):
 		invoice = make_tax_invoice(submit=True)
 		status = self.fail_to_post(invoice, requests.exceptions.ConnectTimeout("Connection timed out."))
@@ -110,6 +138,11 @@ class TestFBRPOSStatus(FBRPOSTestCase):
 		status = get_fbr_status(invoice)[0]
 		self.assertEqual((status.service, status.status), ("FBR POS", "Rejected"))
 		self.assertEqual(status.reasons, ["POSID is not registered", "Invoice not generated."])
+
+		self.reply(POS_URL, get_rejected_pos_reply(None))
+		self.assertRaises(FBRRequestError, pos.sync_fbr_pos_invoice, invoice.name)
+		status = get_fbr_status(invoice)[0]
+		self.assertEqual((status.status, status.reasons), ("No Clear Answer", ["Invoice not generated."]))
 
 		self.reply(POS_URL, get_accepted_pos_reply())
 		pos.sync_fbr_pos_invoice(invoice.name)

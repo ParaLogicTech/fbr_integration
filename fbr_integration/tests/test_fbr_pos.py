@@ -178,6 +178,25 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		self.assertIsNone(pos.sync_fbr_pos_invoice(invoice.name))
 		self.assertEqual(len(self.replies.calls), 2)
 
+	def test_logs_are_written_before_the_form_reloads(self):
+		with patch.object(pos, "log_fbr_request", wraps=pos.log_fbr_request) as log_request:
+			invoice = self.make_unposted_invoice()
+			self.assertTrue(log_request.call_args.kwargs["enqueue"])
+
+			self.reply(POST_URL, get_rejected_reply("POSID is not registered"))
+			self.assertRaises(FBRResponseError, pos.sync_fbr_pos_invoice, invoice.name)
+			self.assertFalse(log_request.call_args.kwargs["enqueue"])
+
+	def test_number_is_committed_with_the_log(self):
+		invoice = self.make_unposted_invoice()
+		numbers = []
+		self.commit.side_effect = lambda: numbers.append(
+			frappe.db.get_value("Sales Invoice", invoice.name, "fbr_pos_invoice_no"),
+		)
+		self.reply(POST_URL, get_accepted_reply())
+		pos.sync_fbr_pos_invoice(invoice.name)
+		self.assertEqual(numbers[0], FBR_NUMBER)
+
 	def test_connection_required_on_submit(self):
 		self.change_settings(ignore_connection_error_on_submit=0)
 		invoice = make_tax_invoice()

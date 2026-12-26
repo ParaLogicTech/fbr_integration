@@ -4,13 +4,16 @@ import frappe
 from frappe import _
 from frappe.utils import add_to_date, cint, cstr, get_datetime, now_datetime
 
-from fbr_integration.fbr_integration.fbr_di_integration import check_fbr_di_enabled, is_fbr_di_paused
+from fbr_integration.fbr_integration.fbr_di_integration import check_fbr_di_enabled, is_fbr_di_paused, is_fbr_di_realtime
 from fbr_integration.fbr_integration.fbr_pos_integration import check_fbr_pos_enabled
 
 REJECTED_ERROR_TYPES = ("FBR DI Error", "FBR POS Error")
 
 # The connection was never made, so FBR can't have received the invoice
 UNREACHABLE_ERRORS = ("ConnectTimeout", "NewConnectionError", "NameResolutionError")
+
+# FBR refused the security token, so it didn't read the invoice
+UNAUTHORIZED_ERRORS = ("401 Client Error", "403 Client Error")
 
 # Longer than a request can take
 QUEUED_MINUTES = 5
@@ -28,25 +31,30 @@ def get_fbr_status(invoice):
 	out = []
 	if cint(invoice.get("is_fbr_di_invoice")):
 		out.append(get_service_status(invoice, "FBR DI", invoice.get("fbr_di_invoice_no"), check_fbr_di_enabled(),
-			is_fbr_di_paused()))
+			is_fbr_di_paused(), is_fbr_di_realtime()))
 	if cint(invoice.get("is_fbr_pos_invoice")):
-		out.append(get_service_status(invoice, "FBR POS", invoice.get("fbr_pos_invoice_no"), check_fbr_pos_enabled()))
+		out.append(get_service_status(invoice, "FBR POS", invoice.get("fbr_pos_invoice_no"), check_fbr_pos_enabled(),
+			auto_retry=True))
 
 	return [d for d in out if d]
 
 
-def get_service_status(invoice, service, invoice_number, enabled, paused=False):
+def get_service_status(invoice, service, invoice_number, enabled, paused=False, auto_retry=False):
 	log = get_last_request(invoice, service, posted=bool(invoice_number))
 	status = frappe._dict({
 		"service": service,
 		"invoice_number": invoice_number,
 		"time": log.modified if log else None,
+		"auto_retry": bool(auto_retry),
 	})
 
 	if invoice_number:
 		status.status = "Posted"
 	elif not enabled:
 		return None
+	elif log and log.status == "Completed":
+		status.status = "Number Not Saved"
+		status.invoice_number = log.request_id
 	elif log and log.status == "Failed":
 		set_failed_status(status, log)
 	elif log and log.status == "Queued":
@@ -63,15 +71,21 @@ def get_last_request(invoice, service, posted=False):
 		"integration_request_service": service,
 		"reference_doctype": invoice.doctype,
 		"reference_docname": invoice.name,
-		"status": "Completed" if posted else ["in", ["Queued", "Failed"]],
-	}, ["status", "modified", "request_description", "output", "error"], order_by="creation desc", limit=1)
+		"status": "Completed" if posted else ["in", ["Queued", "Completed", "Failed"]],
+	}, ["status", "modified", "request_id", "request_description", "output", "error"], order_by="creation desc", limit=1)
 	return logs[0] if logs else None
 
 
 def set_failed_status(status, log):
-	if log.request_description in REJECTED_ERROR_TYPES:
+	status.reasons = get_rejection_reasons(log.output)
+	is_rejected = log.request_description in REJECTED_ERROR_TYPES
+	if status.service == "FBR DI" and log.request_description == "Invalid Response Code":
+		is_rejected = bool(status.reasons)
+
+	if is_rejected:
 		status.status = "Rejected"
-		status.reasons = get_rejection_reasons(log.output)
+	elif any(d in cstr(log.error) for d in UNAUTHORIZED_ERRORS):
+		status.status = "Not Authorized"
 	elif any(d in cstr(log.error) for d in UNREACHABLE_ERRORS):
 		status.status = "Not Reached"
 	else:
@@ -88,7 +102,7 @@ def get_rejection_reasons(output):
 	if not isinstance(reply, dict):
 		return []
 
-	if reply.get("Errors"):
+	if reply.get("Errors") or reply.get("Response"):
 		return [cstr(d) for d in (reply.get("Errors"), reply.get("Response")) if d]
 
 	validation = reply.get("validationResponse") or {}

@@ -22,6 +22,8 @@ frappe.ui.form.on("Sales Invoice", {
 			const time = d.time ? frappe.datetime.str_to_user(d.time) : "";
 			const reasons = (d.reasons || []).map((reason) => frappe.utils.escape_html(reason)).join("<br>");
 
+			const unclear = __("No clear answer from FBR. It may have registered this invoice.");
+
 			const [message, color] = {
 				"Posted": [__("Posted as {0}", [frappe.utils.escape_html(d.invoice_number).bold()]), "green"],
 				"Posting": [__("Being posted"), "orange"],
@@ -29,8 +31,17 @@ frappe.ui.form.on("Sales Invoice", {
 				"Paused": [__("Not posted yet: posting is paused"), "orange"],
 				"Not Reached": [__("Not posted: could not connect to FBR"), "orange"],
 				"Rejected": [__("Rejected by FBR"), "red"],
+				"Not Authorized": [__("Not posted: FBR refused the security token"), "red"],
+				"Number Not Saved": [
+					__("FBR registered this invoice as {0}, but the number wasn't saved on it. Don't post it again.", [
+						frappe.utils.escape_html(d.invoice_number).bold(),
+					]),
+					"red",
+				],
 				"No Clear Answer": [
-					__("No clear answer from FBR. It may have registered this invoice: check with FBR before posting again."),
+					d.auto_retry
+						? `${unclear} ${__("It will be posted again within the hour, so check with FBR now.")}`
+						: `${unclear} ${__("Check with FBR before posting it again.")}`,
 					"red",
 				],
 			}[d.status];

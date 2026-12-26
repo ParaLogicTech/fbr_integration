@@ -157,13 +157,13 @@ def post_fbr_pos_invoices_without_number():
 	""")
 
 	for name in failed_invoices:
-		invoice = frappe.get_doc("Sales Invoice", name)
 		try:
+			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
 			post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(
-				title=get_error_title(invoice.name),
+				title=get_error_title(name),
 				reference_doctype="Sales Invoice",
 				reference_name=name,
 			)
@@ -406,7 +406,7 @@ def get_item_invoice_type(item, invoice, as_str=False):
 def sync_fbr_pos_invoice(sales_invoice: str):
 	check_fbr_pos_enabled(throw=True)
 
-	invoice = frappe.get_doc("Sales Invoice", sales_invoice)
+	invoice = frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
 	invoice.check_permission("submit")
 
 	invoice_number = post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True)

@@ -343,6 +343,15 @@ class TestFBRDIPosting(FBRDITestCase):
 		self.assertEqual(di.sync_fbr_di_invoice(invoice.name), FBR_NUMBER)
 		self.assertEqual(len(self.replies.calls), 1)
 
+	def test_posted_by_another_job(self):
+		invoice = make_tax_invoice(submit=True)
+		# The other job finishes while this one commits its log
+		self.commit.side_effect = lambda: frappe.db.set_value("Sales Invoice", invoice.name, "fbr_di_invoice_no", FBR_NUMBER)
+
+		self.assertEqual(di.sync_fbr_di_invoice(invoice.name), FBR_NUMBER)
+		self.assertEqual(len(self.replies.calls), 0)
+		self.assertEqual([d.status for d in get_request_logs(invoice)], ["Cancelled"])
+
 	def test_not_ready_to_post(self):
 		self.assertIsNone(di.sync_fbr_di_invoice(make_tax_invoice().name))
 		self.assertIsNone(di.sync_fbr_di_invoice(make_tax_invoice(has_stin=0, submit=True).name))

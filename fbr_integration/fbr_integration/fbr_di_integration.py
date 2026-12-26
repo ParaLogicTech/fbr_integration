@@ -508,6 +508,14 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 	log = log_fbr_di_request("Queued", sales_invoice, data, invoice_number,
 		for_validate=for_validate, auto_commit=auto_commit)
 
+	# Committing the log unlocked the invoice: lock it again, in case another job has posted it
+	if not for_validate:
+		posted_number = frappe.db.get_value("Sales Invoice", sales_invoice, "fbr_di_invoice_no", for_update=True)
+		if posted_number:
+			log_fbr_di_request("Cancelled", sales_invoice, data, posted_number,
+				error_type="Already Posted", existing_log=log, auto_commit=auto_commit)
+			return posted_number
+
 	r = None
 	try:
 		r = requests.post(url, json=data, headers=headers, timeout=60 if for_validate else 120)
@@ -880,13 +888,13 @@ def post_fbr_di_invoices_without_number():
 	""")
 
 	for name in pending_invoices:
-		invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
 		try:
+			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
 			post_fbr_di_invoice_data(invoice, auto_commit=True)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(
-				title="FBR Digital Invoice {0} Failed".format(invoice.name),
+				title="FBR Digital Invoice {0} Failed".format(name),
 				reference_doctype="Sales Invoice",
 				reference_name=name,
 			)

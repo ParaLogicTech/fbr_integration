@@ -153,7 +153,6 @@ def post_fbr_pos_invoices_without_number():
 		where docstatus = 1 and is_fbr_pos_invoice = 1 and (fbr_pos_invoice_no = '' or fbr_pos_invoice_no is null)
 		order by posting_date, posting_time, creation
 		limit 100
-		for update
 	""")
 
 	for name in failed_invoices:

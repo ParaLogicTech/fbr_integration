@@ -7,6 +7,9 @@ app_license = "gpl-3.0"
 
 required_apps = ["ParaLogicTech/erpnext"]
 
+# Whitelisted methods are for desk users; mark any a website user needs with @frappe.whitelist(allow_website=True)
+desk_only_whitelist = True
+
 doc_events = {
 	"Sales Invoice": {
 		"validate": [

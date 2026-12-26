@@ -523,7 +523,7 @@ class TestFBRDIPosting(FBRDITestCase):
 
 		invoice.reload()
 		frappe.db.savepoint("before_cancel")
-		self.assertRaises(frappe.ValidationError, invoice.cancel)
+		self.assertRaisesRegex(frappe.ValidationError, "already posted", invoice.cancel)
 		frappe.db.rollback(save_point="before_cancel")
 
 		make_tax_invoice(submit=True).cancel()

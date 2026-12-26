@@ -1,4 +1,5 @@
 import frappe
+
 from fbr_integration.fbr_integration.fbr_di_integration import clean_string
 
 

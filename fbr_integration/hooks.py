@@ -30,7 +30,7 @@ doc_events = {
 		"validate_fbr_di_invoice_data": [
 			"fbr_integration.fbr_integration.fbr_di_integration.validate_fbr_di_invoice_data",
 		],
-	}
+	},
 }
 
 doctype_js = {
@@ -45,7 +45,7 @@ scheduler_events = {
 	"hourly_long": [
 		"fbr_integration.fbr_integration.fbr_di_integration.post_fbr_di_invoices_without_number",
 		"fbr_integration.fbr_integration.fbr_pos_integration.post_fbr_pos_invoices_without_number",
-	]
+	],
 }
 
 transaction_controller_init = [
@@ -81,7 +81,7 @@ fixtures = [
 				"Item Tax Template-fbr_sro_schedule_no",
 				"Item Tax Template-cb_fbr_2",
 				"Item Tax Template-fbr_sro_serial_no",
-			]]
+			]],
 		},
 	},
 ]

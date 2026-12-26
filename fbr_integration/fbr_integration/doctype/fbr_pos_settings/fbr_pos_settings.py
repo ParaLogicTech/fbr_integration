@@ -3,11 +3,11 @@
 
 import frappe
 from frappe import _
-from frappe.utils import cint
-from frappe.model.document import Document
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-from fbr_integration.fbr_integration.utils import remove_fbr_fields
+from frappe.model.document import Document
+from frappe.utils import cint
 
+from fbr_integration.fbr_integration.utils import remove_fbr_fields
 
 invoice_custom_fields = [
 	# At the top
@@ -70,11 +70,11 @@ invoice_custom_fields = [
 ]
 
 custom_fields_map = {
-	'Sales Invoice': invoice_custom_fields,
+	"Sales Invoice": invoice_custom_fields,
 }
 
 for d in invoice_custom_fields:
-	d['translatable'] = 0
+	d["translatable"] = 0
 
 
 class FBRPOSSettings(Document):
@@ -86,7 +86,7 @@ class FBRPOSSettings(Document):
 			disable_fbr_pos()
 
 	def validate_fbr_pos_enabled_from_site_config(self):
-		if not cint(frappe.conf.get('enable_fbr_pos')):
+		if not cint(frappe.conf.get("enable_fbr_pos")):
 			frappe.throw(_("FBR POS is not enabled from the backend. Please contact your system administrator."))
 
 
@@ -96,13 +96,13 @@ def setup_fbr_pos_fields():
 
 def disable_fbr_pos():
 	meta = frappe.get_meta("Sales Invoice")
-	if meta.has_field('is_fbr_pos_invoice'):
+	if meta.has_field("is_fbr_pos_invoice"):
 		if can_remove_fbr_pos_fields():
 			remove_fbr_fields(custom_fields_map)
 
 
 def can_remove_fbr_pos_fields():
-	if frappe.db.get_all("Sales Invoice", {'docstatus': 1, 'is_fbr_pos_invoice': 1}, limit=1):
+	if frappe.db.get_all("Sales Invoice", {"docstatus": 1, "is_fbr_pos_invoice": 1}, limit=1):
 		return False
 	else:
 		return True

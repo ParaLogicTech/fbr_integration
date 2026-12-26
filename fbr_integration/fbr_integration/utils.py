@@ -1,9 +1,10 @@
-import frappe
-from frappe import _
-from frappe.utils import cint
-from erpnext.stock.get_item_details import get_customs_tariff_number
 import io
 import json
+
+import frappe
+from erpnext.stock.get_item_details import get_customs_tariff_number
+from frappe import _
+from frappe.utils import cint
 
 
 class FBRRequestError(frappe.ValidationError):
@@ -43,11 +44,11 @@ def get_item_tax_details(row, invoice, account):
 def get_invoice_qrcode_svg(invoice_number):
 	from pyqrcode import create as qrcreate
 	qrcode = qrcreate(invoice_number)
-	svg = ''
+	svg = ""
 	stream = io.BytesIO()
 	try:
 		qrcode.svg(stream, scale=2, background="#fff", module_color="#000", quiet_zone=1, omithw=True)
-		svg = stream.getvalue().decode().replace('\n', '')
+		svg = stream.getvalue().decode().replace("\n", "")
 	finally:
 		stream.close()
 
@@ -129,11 +130,11 @@ def insert_request_log(
 def remove_fbr_fields(custom_fields_map):
 	for dt, custom_fields in custom_fields_map.items():
 		for custom_field_detail in custom_fields:
-			custom_field_name = frappe.db.get_value('Custom Field', {
-				"dt": dt, "fieldname": custom_field_detail.get('fieldname')
+			custom_field_name = frappe.db.get_value("Custom Field", {
+				"dt": dt, "fieldname": custom_field_detail.get("fieldname"),
 			})
 			if custom_field_name:
-				frappe.delete_doc('Custom Field', custom_field_name, delete_permanently=True)
+				frappe.delete_doc("Custom Field", custom_field_name, delete_permanently=True)
 
 
 def override_sales_invoice_dashboard(data):
@@ -154,7 +155,7 @@ def override_sales_invoice_dashboard(data):
 	else:
 		data["transactions"].append({
 			"label": _("Reference"),
-			"items": items
+			"items": items,
 		})
 
 	return data

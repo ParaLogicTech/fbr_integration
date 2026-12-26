@@ -1,20 +1,21 @@
+import json
+
 import frappe
-from frappe import _
-from frappe.utils import cint, flt, cstr, getdate, strip_html, clean_whitespace
-from erpnext.stock.doctype.item.item import convert_item_uom_for
+import requests
 from erpnext.setup.doctype.uom_conversion_factor.uom_conversion_factor import get_uom_conv_factor
+from erpnext.stock.doctype.item.item import convert_item_uom_for
+from frappe import _
+from frappe.utils import cint, clean_whitespace, cstr, flt, getdate, strip_html
+
 from fbr_integration.fbr_integration.utils import (
-	get_invoice_qrcode_svg,
-	log_fbr_request,
-	get_item_hs_code,
-	get_item_tax_details,
+	FBRConnectionError,
 	FBRRequestError,
 	FBRResponseError,
-	FBRConnectionError,
+	get_invoice_qrcode_svg,
+	get_item_hs_code,
+	get_item_tax_details,
+	log_fbr_request,
 )
-import json
-import requests
-
 
 DEFAULT_UOM = "Numbers, pieces, units"
 
@@ -33,7 +34,7 @@ di_item_sum_fields = [
 
 
 def validate_fbr_di_invoice(invoice, method=None):
-	if not invoice.meta.has_field('is_fbr_di_invoice'):
+	if not invoice.meta.has_field("is_fbr_di_invoice"):
 		return
 
 	# For manual editing
@@ -48,17 +49,17 @@ def validate_fbr_di_invoice(invoice, method=None):
 	invoice.is_fbr_di_invoice = determine_is_fbr_di(invoice)
 
 	# Calculate FBR DI Invoice and Item Values
-	if cint(invoice.get('is_fbr_di_invoice')):
+	if cint(invoice.get("is_fbr_di_invoice")):
 		calculate_fbr_di_values(invoice)
 
 	# If no FBR DI Items, not an FBR Digtal Invoice
-	if not invoice.get('fbr_di_items'):
+	if not invoice.get("fbr_di_items"):
 		invoice.is_fbr_di_invoice = 0
 	# If no taxes charged or no taxable
-	if not any([d.fbr_di_sale_value or d.fbr_di_sales_tax for d in invoice.get('fbr_di_items')]):
+	if not any([d.fbr_di_sale_value or d.fbr_di_sales_tax for d in invoice.get("fbr_di_items")]):
 		invoice.is_fbr_di_invoice = 0
 
-	if cint(invoice.get('is_fbr_di_invoice')):
+	if cint(invoice.get("is_fbr_di_invoice")):
 		# Validate FBR DI
 		validate_is_fbr_di(invoice)
 	else:
@@ -83,14 +84,14 @@ def refresh_fbr_di_values(invoice):
 
 
 def before_cancel_fbr_di_invoice(invoice, method=None):
-	if not invoice.meta.has_field('is_fbr_di_invoice'):
+	if not invoice.meta.has_field("is_fbr_di_invoice"):
 		return
 
-	if cint(invoice.get('is_fbr_di_invoice')) and invoice.get('fbr_di_invoice_no'):
+	if cint(invoice.get("is_fbr_di_invoice")) and invoice.get("fbr_di_invoice_no"):
 		# Allow cancelling ONLY if explicity allowed to cancel and and in developer mode
 		if (
 			invoice.flags.allow_fbr_di_cancellation
-			or (frappe.conf.get('allow_fbr_di_cancellation') and frappe.conf.get("developer_mode"))
+			or (frappe.conf.get("allow_fbr_di_cancellation") and frappe.conf.get("developer_mode"))
 		):
 			pass
 		else:
@@ -117,19 +118,19 @@ def determine_is_fbr_di(invoice):
 
 	if not enable_fbr_di:
 		return 0
-	if not cint(invoice.get('has_stin')):
+	if not cint(invoice.get("has_stin")):
 		return 0
 	if fbr_di_starting_date and getdate(invoice.posting_date) < getdate(fbr_di_starting_date):
 		return 0
 
-	if cint(invoice.get('is_return')):
+	if cint(invoice.get("is_return")):
 		return 0
 
 	return 1
 
 
 def check_fbr_di_enabled(throw=False):
-	if not cint(frappe.conf.get('enable_fbr_di')):
+	if not cint(frappe.conf.get("enable_fbr_di")):
 		if throw:
 			frappe.throw(_("FBR Digital Invoicing is not enabled from the backend. Please contact your system administrator."))
 		return False
@@ -163,12 +164,12 @@ def is_fbr_di_paused():
 def validate_is_fbr_di(invoice):
 	for di_item in invoice.fbr_di_items:
 		if not di_item.fbr_di_hs_code:
-			item = invoice.getone('items', {'name': di_item.fbr_di_item_reference})
+			item = invoice.getone("items", {"name": di_item.fbr_di_item_reference})
 			if not item:
 				continue
 
 			frappe.msgprint(_("Row #{0}: Could not determine HS Code for FBR Digital Invoicing for Item {1}").format(
-				item.idx, frappe.bold(item.item_code)
+				item.idx, frappe.bold(item.item_code),
 			), raise_exception=invoice.docstatus == 1 and should_validate_on_submit())
 
 
@@ -203,13 +204,13 @@ def calculate_fbr_di_values(invoice):
 
 
 def make_fbr_di_items(invoice):
-	sales_tax_account = frappe.get_cached_value('Company', invoice.company, "sales_tax_account")
-	extra_tax_account = frappe.get_cached_value('Company', invoice.company, "extra_tax_account")
-	further_tax_account = frappe.get_cached_value('Company', invoice.company, "further_tax_account")
+	sales_tax_account = frappe.get_cached_value("Company", invoice.company, "sales_tax_account")
+	extra_tax_account = frappe.get_cached_value("Company", invoice.company, "extra_tax_account")
+	further_tax_account = frappe.get_cached_value("Company", invoice.company, "further_tax_account")
 
 	if not sales_tax_account:
 		frappe.throw(_("Please set Sales Tax Account in {0} to calculate FBR Digital Invoice Data").format(
-			frappe.get_desk_link("Company", invoice.company)
+			frappe.get_desk_link("Company", invoice.company),
 		))
 
 	# Create Item Row ID Map
@@ -217,14 +218,14 @@ def make_fbr_di_items(invoice):
 	existing_di_item_map = {}
 	for d in invoice.items:
 		item_map[d.name] = d
-	for d in invoice.get('fbr_di_items'):
+	for d in invoice.get("fbr_di_items"):
 		if d.fbr_di_item_reference:
 			existing_di_item_map[d.fbr_di_item_reference] = d
 
 	invoice.fbr_di_items = []
 	for item in invoice.items:
 		existing_di_item = existing_di_item_map.get(item.name)
-		di_item = invoice.append('fbr_di_items', existing_di_item)
+		di_item = invoice.append("fbr_di_items", existing_di_item)
 
 		# Reference to line item
 		di_item.fbr_di_item_reference = item.name
@@ -247,7 +248,7 @@ def make_fbr_di_items(invoice):
 		extra_tax_details = get_item_tax_details(item, invoice, extra_tax_account)
 		further_tax_details = get_item_tax_details(item, invoice, further_tax_account)
 
-		di_item.fbr_di_tax_rate = flt(sales_tax_details.rate, di_item.precision('fbr_di_tax_rate'))
+		di_item.fbr_di_tax_rate = flt(sales_tax_details.rate, di_item.precision("fbr_di_tax_rate"))
 		di_item.fbr_di_sales_tax = flt(sales_tax_details.tax_amount_after_discount_amount)
 		di_item.fbr_di_extra_tax = flt(extra_tax_details.tax_amount_after_discount_amount)
 		di_item.fbr_di_further_tax = flt(further_tax_details.tax_amount_after_discount_amount)
@@ -256,7 +257,7 @@ def make_fbr_di_items(invoice):
 		di_item.fbr_di_fed_tax = 0
 
 		di_item.fbr_di_total_value = flt(
-			di_item.fbr_di_sale_value + di_item.fbr_di_sales_tax + di_item.fbr_di_further_tax + di_item.fbr_di_extra_tax
+			di_item.fbr_di_sale_value + di_item.fbr_di_sales_tax + di_item.fbr_di_further_tax + di_item.fbr_di_extra_tax,
 		)
 
 		# reverse sign for credit note
@@ -352,7 +353,7 @@ def postprocess_fbr_di_items(invoice):
 
 		is_3rd_schedule = di_item.fbr_di_sale_type == " 3rd Schedule Goods "
 
-		calculated_taxable_value = flt(di_item.fbr_di_sales_tax / di_item.fbr_di_tax_rate * 100, di_item.precision('fbr_di_sales_tax'))
+		calculated_taxable_value = flt(di_item.fbr_di_sales_tax / di_item.fbr_di_tax_rate * 100, di_item.precision("fbr_di_sales_tax"))
 		actual_taxable_value = di_item.fbr_di_retail_value if is_3rd_schedule else di_item.fbr_di_sale_value
 
 		if abs(calculated_taxable_value - actual_taxable_value) < 0.1:
@@ -363,7 +364,7 @@ def postprocess_fbr_di_items(invoice):
 
 			di_item.fbr_di_total_value = flt(
 				di_item.fbr_di_sale_value + di_item.fbr_di_sales_tax + di_item.fbr_di_further_tax + di_item.fbr_di_extra_tax,
-				di_item.precision('fbr_di_total_value')
+				di_item.precision("fbr_di_total_value"),
 			)
 
 
@@ -390,12 +391,12 @@ def get_invoice_data(invoice):
 	invoice_data.buyerRegistrationType = invoice.fbr_di_buyer_registration_type
 
 	# Items
-	invoice_data['items'] = []
+	invoice_data["items"] = []
 	for di_item in invoice.fbr_di_items:
 		item_data = frappe._dict()
-		invoice_data['items'].append(item_data)
+		invoice_data["items"].append(item_data)
 
-		item = invoice.getone('items', {'name': di_item.fbr_di_item_reference})
+		item = invoice.getone("items", {"name": di_item.fbr_di_item_reference})
 		if not item:
 			frappe.throw(_("Could not find reference to line item FBR Digital Invoice Item Row #{0}").format(di_item.idx))
 
@@ -437,9 +438,9 @@ def get_invoice_data(invoice):
 def validate_fbr_di_invoice_data(invoice, method=None):
 	if not check_fbr_di_enabled():
 		return
-	if not invoice.meta.has_field('is_fbr_di_invoice'):
+	if not invoice.meta.has_field("is_fbr_di_invoice"):
 		return
-	if not cint(invoice.get('is_fbr_di_invoice')):
+	if not cint(invoice.get("is_fbr_di_invoice")):
 		return
 
 	invoice_data = get_invoice_data(invoice)
@@ -449,9 +450,9 @@ def validate_fbr_di_invoice_data(invoice, method=None):
 def post_fbr_di_invoice_data(invoice, auto_commit=True):
 	if not check_fbr_di_enabled():
 		return None
-	if not invoice.meta.has_field('is_fbr_di_invoice'):
+	if not invoice.meta.has_field("is_fbr_di_invoice"):
 		return None
-	if not cint(invoice.get('is_fbr_di_invoice')):
+	if not cint(invoice.get("is_fbr_di_invoice")):
 		return None
 	if invoice.fbr_di_invoice_no:
 		return invoice.fbr_di_invoice_no
@@ -469,9 +470,9 @@ def post_fbr_di_invoice_data(invoice, auto_commit=True):
 		qrcode_svg = get_invoice_qrcode_svg(invoice_number)
 
 		invoice.db_set({
-			'fbr_di_invoice_no': invoice_number,
-			'fbr_di_qrcode': qrcode_svg,
-			'fbr_di_json_data': json_data,
+			"fbr_di_invoice_no": invoice_number,
+			"fbr_di_qrcode": qrcode_svg,
+			"fbr_di_json_data": json_data,
 		})
 
 		invoice.notify_update()
@@ -513,51 +514,51 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 
 		response_json = r.json()
 
-		invoice_number = response_json.get('invoiceNumber')
-		parent_response = response_json.get('validationResponse', {})
-		parent_status_code = parent_response.get('statusCode')
-		parent_error_message = parent_response.get('error')
-		parent_error_code = parent_response.get('error_code')
+		invoice_number = response_json.get("invoiceNumber")
+		parent_response = response_json.get("validationResponse", {})
+		parent_status_code = parent_response.get("statusCode")
+		parent_error_message = parent_response.get("error")
+		parent_error_code = parent_response.get("error_code")
 
 		# Parent Level Error Message
 		if parent_error_message or parent_error_code:
 			log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 				error_type="FBR DI Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 			frappe.throw(_("An error occurred while processing <b>FBR Digital Invoice</b>:<br>{0}").format(
-				parent_error_message or parent_error_code
+				parent_error_message or parent_error_code,
 			), exc=FBRResponseError)
 
 		# Row Level Errors
 		child_responses = parent_response.get("invoiceStatuses", [])
 		for child_response in child_responses:
-			child_idx = child_response.get('itemSNo')
-			child_status_code = child_response.get('statusCode')
-			child_error_message = child_response.get('error')
-			child_error_code = child_response.get('error_code')
+			child_idx = child_response.get("itemSNo")
+			child_status_code = child_response.get("statusCode")
+			child_error_message = child_response.get("error")
+			child_error_code = child_response.get("error_code")
 
 			if child_error_message or child_error_code:
 				log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 					error_type="FBR DI Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 				frappe.throw(_("An error occurred while processing <b>FBR Digital Invoice</b>:<br>FBR DI Row #{0}: {1}").format(
-					child_idx, child_error_message or child_error_code
+					child_idx, child_error_message or child_error_code,
 				), exc=FBRResponseError)
 
-			if child_status_code != '00':
+			if child_status_code != "00":
 				log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 					error_type="Invalid Response Code", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 				frappe.throw(_("Received an invalid response while processing <b>FBR Digital Invoice</b> on FBR DI Row #{0}").format(
-					child_idx
+					child_idx,
 				), exc=FBRResponseError)
 
 		# Parent Level Invalid Status Code
-		if parent_status_code != '00':
+		if parent_status_code != "00":
 			log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 				error_type="Invalid Response Code", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 			frappe.throw(_("Received an invalid response while processing <b>FBR Digital Invoice</b>"),
 				exc=FBRResponseError)
 
 		# Missing Invoice Number
-		if not for_validate and not invoice_number or invoice_number == 'Not Available':
+		if (not for_validate and not invoice_number) or invoice_number == "Not Available":
 			log_fbr_di_request("Failed", sales_invoice, data, invoice_number, r,
 				error_type="Invoice Number Not Available", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 			frappe.throw(_("FBR Digital Invoice Number was not provided by <b>FBR Digital Invoicing Service</b>"),
@@ -567,28 +568,28 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 		log_fbr_di_request("Failed", sales_invoice, data, invoice_number,
 			error_type="Connection Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 		frappe.throw(_("Could not connect to <b>FBR Digital Invoicing Service</b>:<br>{0}").format(
-			err
+			err,
 		), exc=FBRConnectionError)
 
 	except requests.exceptions.Timeout as err:
 		log_fbr_di_request("Failed", sales_invoice, data, invoice_number,
 			error_type="Connection Timeout", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 		frappe.throw(_("Connection to <b>FBR Digital Invoicing Service</b> timed out:<br>{0}").format(
-			err
+			err,
 		), exc=FBRConnectionError)
 
 	except requests.exceptions.HTTPError as err:
 		log_fbr_di_request("Failed", sales_invoice, data, invoice_number,
 			error_type="HTTP Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 		frappe.throw(_("An HTTP error occurred while connecting to the <b>FBR Digital Invoicing Service</b>:<br>{0}").format(
-			err
+			err,
 		), exc=FBRRequestError)
 
 	except requests.exceptions.RequestException as err:
 		log_fbr_di_request("Failed", sales_invoice, data, invoice_number,
 			error_type="Request Error", for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 		frappe.throw(_("Request to <b>FBR Digital Invoicing Service</b> failed:<br>{0}").format(
-			err
+			err,
 		), exc=FBRRequestError)
 
 	else:
@@ -604,9 +605,9 @@ def get_invoice_type_and_ref(invoice):
 		if invoice.return_against:
 			invoice_ref_no = frappe.db.get_value("Sales Invoice", invoice.return_against, "fbr_di_invoice_no", cache=True)
 
-		return 'Credit Note', invoice_ref_no
+		return "Credit Note", invoice_ref_no
 	else:
-		return 'Sale Invoice', None
+		return "Sale Invoice", None
 
 
 def get_item_sale_type(item):
@@ -831,7 +832,7 @@ def sync_fbr_di_invoice(sales_invoice):
 	invoice_number = _sync_fbr_di_invoice(sales_invoice)
 	if invoice_number:
 		frappe.msgprint(_("FBR Digital Invoice Number {0} generated for Sales Invoice {1}").format(
-			frappe.bold(invoice_number), sales_invoice
+			frappe.bold(invoice_number), sales_invoice,
 		))
 	else:
 		frappe.msgprint(_("FBR Digital Invoice Number could not be generated"))
@@ -884,5 +885,5 @@ def post_fbr_di_invoices_without_number():
 			frappe.log_error(
 				title="FBR Digital Invoice {0} Failed".format(invoice.name),
 				reference_doctype="Sales Invoice",
-				reference_name=name
+				reference_name=name,
 			)

@@ -72,6 +72,7 @@ class FBRTestCase(FrappeTestCase):
 		self.replies = responses.RequestsMock(assert_all_requests_are_fired=False, registry=OrderedRegistry)
 		self.replies.start()
 		self.addCleanup(self.replies.stop, allow_assert=False)
+		self.addCleanup(self.check_requests)
 
 		frappe.db.set_value("Company", COMPANY, {
 			"tax_id": "7654321-0",
@@ -79,8 +80,13 @@ class FBRTestCase(FrappeTestCase):
 			"further_tax_account": FURTHER_TAX,
 			"extra_tax_account": EXTRA_TAX,
 		})
-		frappe.db.set_value("Customer", REGISTERED, {"tax_id": "1234567-8", "tax_strn": "3277876175852"})
+		frappe.db.set_value("Customer", REGISTERED, {"tax_id": "1234567-8", "tax_strn": "1234567890123"})
 		frappe.db.set_value("Customer", UNREGISTERED, {"tax_id": None, "tax_cnic": "35202-1234567-1", "tax_strn": None})
+
+	def check_requests(self):
+		"""The app handles connection errors, which would hide a request the test didn't expect"""
+		for call in self.replies.calls:
+			self.assertNotIn("Connection refused by Responses", str(call.response))
 
 	def fake_enqueue(self, method, **kwargs):
 		"""Writes request logs at once, and keeps the app's other jobs in `self.enqueued`"""

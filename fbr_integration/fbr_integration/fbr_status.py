@@ -100,7 +100,7 @@ def set_failed_status(status, log):
 	if status.service == "FBR DI" and log.request_description == "Invalid Response Code":
 		is_rejected = bool(status.reasons)
 
-	if log.request_id:
+	if log.request_id and log.request_id != "Not Available":
 		status.status = "No Clear Answer"
 	elif is_rejected:
 		status.status = "Internal Error" if is_internal_error(log.output) else "Rejected"

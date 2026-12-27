@@ -21,8 +21,8 @@ class FBRResponseError(FBRRequestError):
 
 def lock_invoice(sales_invoice):
 	"""The invoice, locked. Reads after this see the request logs of a job it waited for."""
-	# Nothing may be read between the commit and the lock: it would fix the snapshot too early
-	frappe.db.commit()
+	# Starts a new snapshot, after the lock: an older one would miss those logs. Nothing is written before this.
+	frappe.db.commit()  # nosemgrep
 	frappe.db.sql("select name from `tabSales Invoice` where name = %s for update", sales_invoice)
 	return frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
 

@@ -44,6 +44,14 @@ def get_fbr_status(invoice):
 	return [d for d in out if d]
 
 
+def lock_invoice(sales_invoice):
+	"""The invoice, locked. Reads after this see the request logs of a job it waited for."""
+	# Starts a new snapshot, after the lock: an older one would miss those logs. Nothing is written before this.
+	frappe.db.commit()  # nosemgrep
+	frappe.db.sql("select name from `tabSales Invoice` where name = %s for update", sales_invoice)
+	return frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
+
+
 def can_retry(invoice, service):
 	"""Whether an invoice without a number can be posted in the background"""
 	return get_service_status(invoice, service, None, enabled=True).status in RETRY_STATUSES

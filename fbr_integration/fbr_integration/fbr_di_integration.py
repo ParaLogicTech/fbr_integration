@@ -14,7 +14,6 @@ from fbr_integration.fbr_integration.utils import (
 	get_invoice_qrcode_svg,
 	get_item_hs_code,
 	get_item_tax_details,
-	lock_invoice,
 	log_fbr_request,
 )
 
@@ -884,7 +883,7 @@ def sync_fbr_di_invoice(sales_invoice: str, checked_with_fbr: bool = False):
 
 @frappe.task(queue="long")
 def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False, checked_with_fbr=False):
-	from fbr_integration.fbr_integration.fbr_status import can_retry, validate_can_post
+	from fbr_integration.fbr_integration.fbr_status import can_retry, lock_invoice, validate_can_post
 
 	invoice = lock_invoice(sales_invoice)
 	if not ignore_permissions:
@@ -909,7 +908,7 @@ def check_fbr_di_posting_permission(invoice):
 
 # called by scheduler
 def post_fbr_di_invoices_without_number():
-	from fbr_integration.fbr_integration.fbr_status import can_retry
+	from fbr_integration.fbr_integration.fbr_status import can_retry, lock_invoice
 
 	if not check_fbr_di_enabled():
 		return

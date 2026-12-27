@@ -19,14 +19,6 @@ class FBRResponseError(FBRRequestError):
 	pass
 
 
-def lock_invoice(sales_invoice):
-	"""The invoice, locked. Reads after this see the request logs of a job it waited for."""
-	# Starts a new snapshot, after the lock: an older one would miss those logs. Nothing is written before this.
-	frappe.db.commit()  # nosemgrep
-	frappe.db.sql("select name from `tabSales Invoice` where name = %s for update", sales_invoice)
-	return frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
-
-
 def get_item_hs_code(row, invoice):
 	parent_dict = invoice.get_item_details_parent_args()
 	args = invoice.get_item_details_child_args(row, parent_dict)

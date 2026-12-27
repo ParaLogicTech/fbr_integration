@@ -5,12 +5,12 @@ frappe.ui.form.on("Sales Invoice", {
 		if (frm.doc.docstatus == 1 && frm.has_perm("submit")) {
 			if (cint(frm.doc.is_fbr_di_invoice) && !frm.doc.fbr_di_invoice_no) {
 				frm.add_custom_button(__("Post FBR Digital Invoice"), () => {
-					frm.events.confirm_fbr_posting(frm, "FBR DI", (checked) => frm.events.sync_fbr_di_invoice(frm, checked));
+					frm.events.confirm_fbr_posting(frm, "FBR DI", (request) => frm.events.sync_fbr_di_invoice(frm, request));
 				}, __("FBR Integration"));
 			}
 			if (cint(frm.doc.is_fbr_pos_invoice) && !frm.doc.fbr_pos_invoice_no) {
 				frm.add_custom_button(__("Post FBR POS Invoice"), () => {
-					frm.events.confirm_fbr_posting(frm, "FBR POS", (checked) => frm.events.sync_fbr_pos_invoice(frm, checked));
+					frm.events.confirm_fbr_posting(frm, "FBR POS", (request) => frm.events.sync_fbr_pos_invoice(frm, request));
 				}, __("FBR Integration"));
 			}
 		}
@@ -73,24 +73,24 @@ frappe.ui.form.on("Sales Invoice", {
 	},
 
 	confirm_fbr_posting(frm, service, post) {
-		const status = (frm.doc.__onload?.fbr_status || []).find((d) => d.service == service)?.status;
-		if (!["Posting", "Number Not Saved", "No Clear Answer"].includes(status)) {
-			post(false);
+		const status = (frm.doc.__onload?.fbr_status || []).find((d) => d.service == service);
+		if (!["Number Not Saved", "No Clear Answer"].includes(status?.status)) {
+			post();
 			return;
 		}
 
 		frappe.confirm(
 			__("FBR may already have registered this invoice, and posting it again could register it twice. Have you checked with FBR that it isn't registered?"),
-			() => post(true),
+			() => post(status.request),
 		);
 	},
 
-	sync_fbr_di_invoice(frm, checked_with_fbr) {
+	sync_fbr_di_invoice(frm, checked_request) {
 		return frappe.call({
 			method: "fbr_integration.fbr_integration.fbr_di_integration.sync_fbr_di_invoice",
 			args: {
 				sales_invoice: frm.doc.name,
-				checked_with_fbr: checked_with_fbr ? 1 : 0,
+				checked_request,
 			},
 			freeze: 1,
 			freeze_message: __("Posting to FBR Digital Invoicing Service"),
@@ -98,12 +98,12 @@ frappe.ui.form.on("Sales Invoice", {
 		});
 	},
 
-	sync_fbr_pos_invoice(frm, checked_with_fbr) {
+	sync_fbr_pos_invoice(frm, checked_request) {
 		return frappe.call({
 			method: "fbr_integration.fbr_integration.fbr_pos_integration.sync_fbr_pos_invoice",
 			args: {
 				sales_invoice: frm.doc.name,
-				checked_with_fbr: checked_with_fbr ? 1 : 0,
+				checked_request,
 			},
 			freeze: 1,
 			freeze_message: __("Posting to FBR POS Service"),

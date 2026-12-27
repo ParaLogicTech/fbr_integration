@@ -19,7 +19,7 @@ from fbr_integration.tests.test_fbr_pos import POST_URL as POS_URL
 from fbr_integration.tests.test_fbr_pos import FBRPOSTestCase
 from fbr_integration.tests.test_fbr_pos import get_accepted_reply as get_accepted_pos_reply
 from fbr_integration.tests.test_fbr_pos import get_rejected_reply as get_rejected_pos_reply
-from fbr_integration.tests.utils import TEST_RECORDS, make_tax_invoice
+from fbr_integration.tests.utils import TEST_RECORDS, get_last_request_name, make_tax_invoice
 
 test_dependencies = TEST_RECORDS
 
@@ -34,7 +34,7 @@ class TestFBRDIStatus(FBRDITestCase):
 
 	def fail_to_post(self, invoice, reply, **kwargs):
 		self.reply(POST_URL, reply, **kwargs)
-		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name, checked_with_fbr=True)
+		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name, get_last_request_name(invoice))
 		return self.get_status(invoice)
 
 	def test_invoices_without_a_status(self):
@@ -155,6 +155,6 @@ class TestFBRPOSStatus(FBRPOSTestCase):
 		self.assertEqual((status.status, status.reasons), ("No Clear Answer", ["Invoice not generated."]))
 
 		self.reply(POS_URL, get_accepted_pos_reply())
-		pos.sync_fbr_pos_invoice(invoice.name, checked_with_fbr=True)
+		pos.sync_fbr_pos_invoice(invoice.name, get_last_request_name(invoice))
 		invoice.reload()
 		self.assertEqual(get_fbr_status(invoice)[0].status, "Posted")

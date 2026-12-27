@@ -17,6 +17,7 @@ from fbr_integration.tests.utils import (
 	SALES_TAX,
 	TEST_RECORDS,
 	FBRTestCase,
+	get_last_request_name,
 	get_request_logs,
 	make_item_tax_template,
 	make_tax_invoice,
@@ -142,7 +143,7 @@ class TestFBRPOSValues(FBRPOSTestCase):
 class TestFBRPOSPosting(FBRPOSTestCase):
 	def assert_not_posted(self, invoice, exception, error_type, message=None):
 		with self.assertRaises(exception) as error:
-			pos.sync_fbr_pos_invoice(invoice.name, checked_with_fbr=True)
+			pos.sync_fbr_pos_invoice(invoice.name, checked_request=get_last_request_name(invoice))
 		if message:
 			self.assertIn(message, str(error.exception))
 
@@ -213,6 +214,16 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		invoice = make_tax_invoice()
 		self.reply(POST_URL, requests.exceptions.ConnectionError("Connection refused"))
 		self.assertRaises(FBRConnectionError, invoice.submit)
+
+	def test_unclear_submission_is_not_posted_again(self):
+		self.change_settings(ignore_connection_error_on_submit=0)
+		invoice = make_tax_invoice()
+		# Kept from a submission that was rolled back
+		pos.log_fbr_pos_request("Failed", invoice.name, {}, error_type="Connection Timeout")
+
+		invoice.submit()
+		self.assertEqual(len(self.replies.calls), 0)
+		self.assertIn("no clear answer", frappe.message_log[-1].message)
 
 	def test_rejected_on_submit(self):
 		invoice = make_tax_invoice()
@@ -286,7 +297,7 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		# But by a person who checked with FBR
 		self.assertRaisesRegex(frappe.ValidationError, "Check with FBR", pos.sync_fbr_pos_invoice, unclear.name)
 		self.reply(POST_URL, get_accepted_reply("123456TEST0000002"))
-		self.assertEqual(pos.sync_fbr_pos_invoice(unclear.name, checked_with_fbr=True), "123456TEST0000002")
+		self.assertEqual(pos.sync_fbr_pos_invoice(unclear.name, checked_request=get_last_request_name(unclear)), "123456TEST0000002")
 
 	def test_disabled(self):
 		invoice = self.make_unposted_invoice()

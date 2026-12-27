@@ -863,14 +863,14 @@ def log_fbr_di_request(
 
 
 @frappe.whitelist()
-def sync_fbr_di_invoice(sales_invoice: str, checked_with_fbr: bool = False):
+def sync_fbr_di_invoice(sales_invoice: str, checked_request: str | None = None):
 	check_fbr_di_enabled(throw=True)
 
 	if is_fbr_di_paused():
 		frappe.msgprint(_("FBR Digital Invoicing is paused. Please contact your System Administrator"))
 		return None
 
-	invoice_number = _sync_fbr_di_invoice(sales_invoice, checked_with_fbr=checked_with_fbr)
+	invoice_number = _sync_fbr_di_invoice(sales_invoice, checked_request=checked_request)
 	if invoice_number:
 		frappe.msgprint(_("FBR Digital Invoice Number {0} generated for Sales Invoice {1}").format(
 			frappe.bold(invoice_number), sales_invoice,
@@ -882,14 +882,14 @@ def sync_fbr_di_invoice(sales_invoice: str, checked_with_fbr: bool = False):
 
 
 @frappe.task(queue="long")
-def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False, checked_with_fbr=False):
+def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False, checked_request=None):
 	from fbr_integration.fbr_integration.fbr_status import can_retry, lock_invoice, validate_can_post
 
 	invoice = lock_invoice(sales_invoice)
 	if not ignore_permissions:
 		check_fbr_di_posting_permission(invoice)
 		if not invoice.get("fbr_di_invoice_no"):
-			validate_can_post(invoice, "FBR DI", checked_with_fbr)
+			validate_can_post(invoice, "FBR DI", checked_request)
 	elif not can_retry(invoice, "FBR DI"):
 		# The hourly job tried it first
 		return None

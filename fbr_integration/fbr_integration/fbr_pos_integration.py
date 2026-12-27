@@ -80,20 +80,29 @@ def on_submit_fbr_pos_invoice(invoice, method=None):
 	if invoice.get("fbr_pos_invoice_no") and invoice.amended_from:
 		return
 
+	# An earlier submission that failed may have reached FBR
+	if not can_retry(invoice, "FBR POS"):
+		show_unclear_fbr_pos_message()
+		return
+
 	frappe.flags.fbr_pos_connection_error = False
 	ignore_connection_error = cint(frappe.get_cached_value("FBR POS Settings", None, "ignore_connection_error_on_submit"))
 	post_fbr_pos_invoice(invoice, ignore_connection_error=ignore_connection_error, auto_commit=True, enqueue_logs=True)
 	if frappe.flags.fbr_pos_connection_error and not can_retry(invoice, "FBR POS"):
-		frappe.msgprint(_(
-			"The FBR POS Service gave no clear answer, so it may have registered this invoice.<br><br>"
-			"Check with FBR before posting it again by clicking the 'Post FBR POS Invoice' button.",
-		), title=_("No Clear Answer From FBR POS Service"))
+		show_unclear_fbr_pos_message()
 	elif frappe.flags.fbr_pos_connection_error:
 		frappe.msgprint(_(
 			"FBR POS Invoice Number could not be generated because of a connection error to the FBR POS Service.<br><br>"
 			"System will attempt to generate FBR POS Invoice Number again in the background. "
 			"You can also retry manually by clicking the 'Post FBR POS Invoice' button.",
 		), title=_("FBR POS Service Connection Failed"))
+
+
+def show_unclear_fbr_pos_message():
+	frappe.msgprint(_(
+		"The FBR POS Service gave no clear answer, so it may have registered this invoice.<br><br>"
+		"Check with FBR before posting it again by clicking the 'Post FBR POS Invoice' button.",
+	), title=_("No Clear Answer From FBR POS Service"))
 
 
 def determine_is_fbr_pos(invoice):
@@ -418,7 +427,7 @@ def get_item_invoice_type(item, invoice, as_str=False):
 
 
 @frappe.whitelist()
-def sync_fbr_pos_invoice(sales_invoice: str, checked_with_fbr: bool = False):
+def sync_fbr_pos_invoice(sales_invoice: str, checked_request: str | None = None):
 	from fbr_integration.fbr_integration.fbr_status import lock_invoice, validate_can_post
 
 	check_fbr_pos_enabled(throw=True)
@@ -426,7 +435,7 @@ def sync_fbr_pos_invoice(sales_invoice: str, checked_with_fbr: bool = False):
 	invoice = lock_invoice(sales_invoice)
 	invoice.check_permission("submit")
 	if not invoice.get("fbr_pos_invoice_no"):
-		validate_can_post(invoice, "FBR POS", checked_with_fbr)
+		validate_can_post(invoice, "FBR POS", checked_request)
 
 	invoice_number = post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True)
 	if invoice_number:

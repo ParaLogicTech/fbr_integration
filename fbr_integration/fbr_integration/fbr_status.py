@@ -57,8 +57,13 @@ def can_retry(invoice, service):
 	return get_service_status(invoice, service, None, enabled=True).status in RETRY_STATUSES
 
 
-def validate_can_post(invoice, service, checked_with_fbr=False):
-	if not checked_with_fbr and not can_retry(invoice, service):
+def validate_can_post(invoice, service, checked_request=None):
+	"""checked_request: the request someone checked with FBR. A newer one needs another check."""
+	status = get_service_status(invoice, service, None, enabled=True)
+	if status.status == "Posting":
+		frappe.throw(_("Sales Invoice {0} is being posted to FBR").format(frappe.bold(invoice.name)))
+
+	if status.status not in RETRY_STATUSES and status.request != checked_request:
 		frappe.throw(_("FBR may already have registered Sales Invoice {0}. Check with FBR before posting it again.").format(
 			frappe.bold(invoice.name),
 		))
@@ -70,6 +75,7 @@ def get_service_status(invoice, service, invoice_number, enabled, paused=False):
 		"service": service,
 		"invoice_number": invoice_number,
 		"time": log.modified if log else None,
+		"request": log.name if log else None,
 	})
 
 	if invoice_number:
@@ -98,7 +104,7 @@ def get_last_request(invoice, service, posted=False):
 		# A deleted invoice's name can be used again, and its logs stay
 		"creation": [">=", invoice.creation],
 		"status": "Completed" if posted else ["in", ["Queued", "Completed", "Failed"]],
-	}, ["status", "modified", "request_id", "request_description", "output", "error"], order_by="creation desc", limit=1)
+	}, ["name", "status", "modified", "request_id", "request_description", "output", "error"], order_by="creation desc", limit=1)
 	return logs[0] if logs else None
 
 

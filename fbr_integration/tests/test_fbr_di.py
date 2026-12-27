@@ -25,6 +25,7 @@ from fbr_integration.tests.utils import (
 	TEST_RECORDS,
 	UNREGISTERED,
 	FBRTestCase,
+	get_last_request_name,
 	get_request_logs,
 	make_address,
 	make_item_tax_template,
@@ -302,7 +303,7 @@ class TestFBRDIPosting(FBRDITestCase):
 	def assert_not_posted(self, invoice, exception, status="Failed", error_type=None, message=None):
 		"""Posting is refused and logged, and can be tried again"""
 		with self.assertRaises(exception) as error:
-			di.sync_fbr_di_invoice(invoice.name, checked_with_fbr=True)
+			di.sync_fbr_di_invoice(invoice.name, checked_request=get_last_request_name(invoice))
 		if message:
 			self.assertIn(message, str(error.exception))
 
@@ -602,7 +603,18 @@ class TestFBRDIPosting(FBRDITestCase):
 		self.assertRaisesRegex(frappe.ValidationError, "Check with FBR", di.sync_fbr_di_invoice, unclear.name)
 		self.assertEqual(len(self.replies.calls), 3)
 		self.reply(POST_URL, get_accepted_reply("7654321DITEST000002"))
-		self.assertEqual(di.sync_fbr_di_invoice(unclear.name, checked_with_fbr=True), "7654321DITEST000002")
+		self.assertEqual(di.sync_fbr_di_invoice(unclear.name, checked_request=get_last_request_name(unclear)), "7654321DITEST000002")
+
+	def test_only_the_checked_request_is_confirmed(self):
+		invoice = make_tax_invoice(submit=True)
+		checked = di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout").name
+		log = di.log_fbr_di_request("Queued", invoice.name, {})
+		self.assertRaisesRegex(frappe.ValidationError, "being posted", di.sync_fbr_di_invoice, invoice.name, log.name)
+
+		# Someone else tried it since
+		di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout", existing_log=log)
+		self.assertRaisesRegex(frappe.ValidationError, "Check with FBR", di.sync_fbr_di_invoice, invoice.name, checked)
+		self.assertEqual(len(self.replies.calls), 0)
 
 	def test_unclear_invoices_do_not_hold_up_others(self):
 		for _i in range(10):

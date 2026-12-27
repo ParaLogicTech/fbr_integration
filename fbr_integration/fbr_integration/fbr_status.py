@@ -9,14 +9,17 @@ from fbr_integration.fbr_integration.fbr_pos_integration import check_fbr_pos_en
 
 REJECTED_ERROR_TYPES = ("FBR DI Error", "FBR POS Error")
 
+# Digital Invoicing's "Some thing went wrong. Please try again later."
+INTERNAL_ERROR_CODE = "500"
+
 # The connection was never made, so FBR can't have received the invoice
 UNREACHABLE_ERRORS = ("ConnectTimeout", "NewConnectionError", "NameResolutionError")
 
 # FBR refused the security token, so it didn't read the invoice
 UNAUTHORIZED_ERRORS = ("401 Client Error", "403 Client Error")
 
-# FBR can't have registered the invoice, so it can be posted again without asking anyone
-RETRY_STATUSES = ("Not Posted", "Not Reached", "Not Authorized", "Rejected")
+# Posted again without asking anyone: FBR didn't get the invoice, or answered that it isn't registered
+RETRY_STATUSES = ("Not Posted", "Not Reached", "Not Authorized", "Internal Error", "Rejected")
 
 # Longer than a request can take
 QUEUED_MINUTES = 5
@@ -44,6 +47,13 @@ def get_fbr_status(invoice):
 def can_retry(invoice, service):
 	"""Whether an invoice without a number can be posted in the background"""
 	return get_service_status(invoice, service, None, enabled=True).status in RETRY_STATUSES
+
+
+def validate_can_post(invoice, service, checked_with_fbr=False):
+	if not checked_with_fbr and not can_retry(invoice, service):
+		frappe.throw(_("FBR may already have registered Sales Invoice {0}. Check with FBR before posting it again.").format(
+			frappe.bold(invoice.name),
+		))
 
 
 def get_service_status(invoice, service, invoice_number, enabled, paused=False):
@@ -90,8 +100,10 @@ def set_failed_status(status, log):
 	if status.service == "FBR DI" and log.request_description == "Invalid Response Code":
 		is_rejected = bool(status.reasons)
 
-	if is_rejected:
-		status.status = "Rejected"
+	if log.request_id:
+		status.status = "No Clear Answer"
+	elif is_rejected:
+		status.status = "Internal Error" if is_internal_error(log.output) else "Rejected"
 	elif any(d in cstr(log.error) for d in UNAUTHORIZED_ERRORS):
 		status.status = "Not Authorized"
 	elif any(d in cstr(log.error) for d in UNREACHABLE_ERRORS):
@@ -100,16 +112,23 @@ def set_failed_status(status, log):
 		status.status = "No Clear Answer"
 
 
-def get_rejection_reasons(output):
-	"""FBR's own words, from the reply of either service"""
+def is_internal_error(output):
+	validation = get_reply(output).get("validationResponse")
+	return isinstance(validation, dict) and cstr(validation.get("errorCode")) == INTERNAL_ERROR_CODE
+
+
+def get_reply(output):
 	try:
 		reply = json.loads(output or "{}")
 	except ValueError:
-		return []
+		return {}
 
-	if not isinstance(reply, dict):
-		return []
+	return reply if isinstance(reply, dict) else {}
 
+
+def get_rejection_reasons(output):
+	"""FBR's own words, from the reply of either service"""
+	reply = get_reply(output)
 	if reply.get("Errors") or reply.get("Response"):
 		return [cstr(d) for d in (reply.get("Errors"), reply.get("Response")) if d]
 
@@ -121,8 +140,9 @@ def get_rejection_reasons(output):
 	if reason:
 		return [cstr(reason)]
 
+	rows = validation.get("invoiceStatuses")
 	return [
 		_("Row #{0}: {1}").format(row.get("itemSNo"), row.get("error") or row.get("errorCode"))
-		for row in validation.get("invoiceStatuses") or []
+		for row in (rows if isinstance(rows, list) else [])
 		if isinstance(row, dict) and (row.get("error") or row.get("errorCode"))
 	]

@@ -142,7 +142,7 @@ class TestFBRPOSValues(FBRPOSTestCase):
 class TestFBRPOSPosting(FBRPOSTestCase):
 	def assert_not_posted(self, invoice, exception, error_type, message=None):
 		with self.assertRaises(exception) as error:
-			pos.sync_fbr_pos_invoice(invoice.name)
+			pos.sync_fbr_pos_invoice(invoice.name, checked_with_fbr=True)
 		if message:
 			self.assertIn(message, str(error.exception))
 
@@ -205,7 +205,7 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 			frappe.db.get_value("Sales Invoice", invoice.name, "fbr_pos_invoice_no"),
 		)
 		self.reply(POST_URL, get_accepted_reply())
-		pos.sync_fbr_pos_invoice(invoice.name)
+		pos.post_fbr_pos_invoice(invoice)
 		self.assertEqual(numbers[0], FBR_NUMBER)
 
 	def test_connection_required_on_submit(self):
@@ -283,9 +283,10 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		self.assertTrue(frappe.db.get_value("Sales Invoice", not_reached.name, "fbr_pos_invoice_no"))
 		self.assertFalse(frappe.db.get_value("Sales Invoice", unclear.name, "fbr_pos_invoice_no"))
 
-		# But still by a person
+		# But by a person who checked with FBR
+		self.assertRaisesRegex(frappe.ValidationError, "Check with FBR", pos.sync_fbr_pos_invoice, unclear.name)
 		self.reply(POST_URL, get_accepted_reply("123456TEST0000002"))
-		self.assertEqual(pos.sync_fbr_pos_invoice(unclear.name), "123456TEST0000002")
+		self.assertEqual(pos.sync_fbr_pos_invoice(unclear.name, checked_with_fbr=True), "123456TEST0000002")
 
 	def test_disabled(self):
 		invoice = self.make_unposted_invoice()

@@ -34,7 +34,7 @@ class TestFBRDIStatus(FBRDITestCase):
 
 	def fail_to_post(self, invoice, reply, **kwargs):
 		self.reply(POST_URL, reply, **kwargs)
-		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name)
+		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name, checked_with_fbr=True)
 		return self.get_status(invoice)
 
 	def test_invoices_without_a_status(self):
@@ -68,6 +68,17 @@ class TestFBRDIStatus(FBRDITestCase):
 
 		status = self.fail_to_post(invoice, get_rejected_row_reply("Provided UoM is not allowed.", "0099"))
 		self.assertEqual((status.status, status.reasons), ("Rejected", ["Row #2: Provided UoM is not allowed."]))
+
+	def test_internal_error(self):
+		invoice = make_tax_invoice(submit=True)
+		status = self.fail_to_post(invoice, get_rejected_reply("Some thing went wrong. Please try again later.", "500"))
+		self.assertEqual(status.status, "Internal Error")
+
+	def test_rejected_with_a_number(self):
+		invoice = make_tax_invoice(submit=True)
+		reply = {**get_rejected_reply("HS Code cannot be empty.", "0044"), "invoiceNumber": FBR_NUMBER}
+		status = self.fail_to_post(invoice, reply)
+		self.assertEqual(status.status, "No Clear Answer")
 
 	def test_no_clear_answer(self):
 		invoice = make_tax_invoice(submit=True)
@@ -122,7 +133,8 @@ class TestFBRDIStatus(FBRDITestCase):
 	def test_reasons(self):
 		self.assertEqual(get_rejection_reasons(json.dumps(get_rejected_reply("", "0074"))), ["0074"])
 		for output in (None, "", "<html>", "[]", "{}", '{"validationResponse": "Error"}',
-			'{"validationResponse": {"invoiceStatuses": ["Error"]}}'):
+			'{"validationResponse": {"invoiceStatuses": ["Error"]}}',
+			'{"validationResponse": {"invoiceStatuses": 1}}'):
 			self.assertEqual(get_rejection_reasons(output), [])
 
 
@@ -143,6 +155,6 @@ class TestFBRPOSStatus(FBRPOSTestCase):
 		self.assertEqual((status.status, status.reasons), ("No Clear Answer", ["Invoice not generated."]))
 
 		self.reply(POS_URL, get_accepted_pos_reply())
-		pos.sync_fbr_pos_invoice(invoice.name)
+		pos.sync_fbr_pos_invoice(invoice.name, checked_with_fbr=True)
 		invoice.reload()
 		self.assertEqual(get_fbr_status(invoice)[0].status, "Posted")

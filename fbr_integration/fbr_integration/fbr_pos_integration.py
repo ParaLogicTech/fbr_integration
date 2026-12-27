@@ -13,6 +13,7 @@ from fbr_integration.fbr_integration.utils import (
 	get_invoice_qrcode_svg,
 	get_item_hs_code,
 	get_item_tax_details,
+	lock_invoice,
 	log_fbr_request,
 )
 
@@ -169,9 +170,7 @@ def post_fbr_pos_invoices_without_number():
 			break
 
 		try:
-			# Unlocks the last invoice, and shows what other jobs saved since
-			frappe.db.commit()
-			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
+			invoice = lock_invoice(name)
 			if not can_retry(invoice, "FBR POS"):
 				continue
 
@@ -420,11 +419,15 @@ def get_item_invoice_type(item, invoice, as_str=False):
 
 
 @frappe.whitelist()
-def sync_fbr_pos_invoice(sales_invoice: str):
+def sync_fbr_pos_invoice(sales_invoice: str, checked_with_fbr: bool = False):
+	from fbr_integration.fbr_integration.fbr_status import validate_can_post
+
 	check_fbr_pos_enabled(throw=True)
 
-	invoice = frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
+	invoice = lock_invoice(sales_invoice)
 	invoice.check_permission("submit")
+	if not invoice.get("fbr_pos_invoice_no"):
+		validate_can_post(invoice, "FBR POS", checked_with_fbr)
 
 	invoice_number = post_fbr_pos_invoice(invoice, ignore_connection_error=False, auto_commit=True)
 	if invoice_number:

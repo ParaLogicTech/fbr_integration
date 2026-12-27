@@ -1,6 +1,7 @@
 import frappe
-from fbr_integration.fbr_integration.doctype.fbr_pos_settings.fbr_pos_settings import setup_fbr_pos_fields
 from frappe.utils.fixtures import sync_fixtures
+
+from fbr_integration.fbr_integration.doctype.fbr_pos_settings.fbr_pos_settings import setup_fbr_pos_fields
 
 
 def execute():

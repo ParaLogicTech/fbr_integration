@@ -343,6 +343,57 @@ class TestFBRDIPosting(FBRDITestCase):
 		self.assertEqual(di.sync_fbr_di_invoice(invoice.name), FBR_NUMBER)
 		self.assertEqual(len(self.replies.calls), 1)
 
+	def test_posted_by_another_job(self):
+		invoice = make_tax_invoice(submit=True)
+		# The other job finishes while this one commits its log
+		self.commit.side_effect = lambda: frappe.db.set_value("Sales Invoice", invoice.name, "fbr_di_invoice_no", FBR_NUMBER)
+
+		self.assertEqual(di.sync_fbr_di_invoice(invoice.name), FBR_NUMBER)
+		self.assertEqual(len(self.replies.calls), 0)
+		self.assertEqual([d.status for d in get_request_logs(invoice)], ["Cancelled"])
+
+	def test_number_is_committed_with_the_log(self):
+		# The commit unlocks the invoice, and a waiting job must find the number
+		invoice = make_tax_invoice(submit=True)
+		commits = []
+
+		def check_commit():
+			log = get_request_logs(invoice)[-1]
+			commits.append((log.status, frappe.db.get_value("Sales Invoice", invoice.name, "fbr_di_invoice_no")))
+
+		self.commit.side_effect = check_commit
+		self.reply(POST_URL, get_accepted_reply())
+		di.sync_fbr_di_invoice(invoice.name)
+		self.assertEqual(commits[:2], [("Queued", None), ("Completed", FBR_NUMBER)])
+
+	def test_cancelled_while_waiting(self):
+		invoice = make_tax_invoice(submit=True)
+		self.commit.side_effect = lambda: frappe.db.set_value("Sales Invoice", invoice.name, "docstatus", 2)
+
+		self.assertFalse(di.sync_fbr_di_invoice(invoice.name))
+		self.assertEqual(len(self.replies.calls), 0)
+		log = get_request_logs(invoice)[0]
+		self.assertEqual((log.status, log.request_description), ("Cancelled", "Invoice Cancelled"))
+
+	def test_locked_by_another_job(self):
+		invoice = make_tax_invoice(submit=True)
+		get_value = frappe.local.db.get_value
+
+		def fail_to_lock(doctype, *args, **kwargs):
+			if doctype == "Sales Invoice" and kwargs.get("for_update"):
+				raise frappe.QueryTimeoutError
+			return get_value(doctype, *args, **kwargs)
+
+		with (
+			patch.object(frappe.local.db, "rollback"),
+			patch.object(frappe.local.db, "get_value", side_effect=fail_to_lock),
+		):
+			self.assertRaises(frappe.QueryTimeoutError, di.post_fbr_di_invoice_data, invoice)
+
+		self.assertEqual(len(self.replies.calls), 0)
+		log = get_request_logs(invoice)[0]
+		self.assertEqual((log.status, log.request_description), ("Cancelled", "Not Sent"))
+
 	def test_not_ready_to_post(self):
 		self.assertIsNone(di.sync_fbr_di_invoice(make_tax_invoice().name))
 		self.assertIsNone(di.sync_fbr_di_invoice(make_tax_invoice(has_stin=0, submit=True).name))

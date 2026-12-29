@@ -508,6 +508,23 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 	log = log_fbr_di_request("Queued", sales_invoice, data, invoice_number,
 		for_validate=for_validate, auto_commit=auto_commit)
 
+	# Committing the log unlocked the invoice: lock it again, in case it was posted or cancelled in between
+	if not for_validate:
+		try:
+			docstatus, posted_number = frappe.db.get_value("Sales Invoice", sales_invoice,
+				["docstatus", "fbr_di_invoice_no"], for_update=True)
+		except Exception:
+			frappe.db.rollback()
+			log_fbr_di_request("Cancelled", sales_invoice, data,
+				error_type="Not Sent", existing_log=log, auto_commit=auto_commit)
+			raise
+
+		if posted_number or docstatus != 1:
+			log_fbr_di_request("Cancelled", sales_invoice, data, posted_number,
+				error_type="Already Posted" if posted_number else "Invoice Cancelled",
+				existing_log=log, auto_commit=auto_commit)
+			return posted_number
+
 	r = None
 	try:
 		r = requests.post(url, json=data, headers=headers, timeout=60 if for_validate else 120)
@@ -596,6 +613,10 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 		), exc=FBRRequestError)
 
 	else:
+		# Committed with the log, which unlocks the invoice
+		if not for_validate:
+			frappe.db.set_value("Sales Invoice", sales_invoice, "fbr_di_invoice_no", invoice_number)
+
 		log_fbr_di_request("Completed", sales_invoice, data, invoice_number, r,
 			for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 
@@ -876,17 +897,16 @@ def post_fbr_di_invoices_without_number():
 		where docstatus = 1 and is_fbr_di_invoice = 1 and (fbr_di_invoice_no = '' or fbr_di_invoice_no is null)
 		order by posting_date, posting_time, creation
 		limit 10
-		for update
 	""")
 
 	for name in pending_invoices:
-		invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
 		try:
+			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
 			post_fbr_di_invoice_data(invoice, auto_commit=True)
 		except Exception:
 			frappe.db.rollback()
 			frappe.log_error(
-				title="FBR Digital Invoice {0} Failed".format(invoice.name),
+				title="FBR Digital Invoice {0} Failed".format(name),
 				reference_doctype="Sales Invoice",
 				reference_name=name,
 			)

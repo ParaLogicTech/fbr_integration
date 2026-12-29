@@ -202,8 +202,9 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		self.reply(POST_URL, get_rejected_reply(None, response="Invoice not generated."))
 		self.assert_not_posted(invoice, FBRResponseError, "Invalid Response Code", message="Invoice not generated.")
 
-		self.reply(POST_URL, {})
-		self.assert_not_posted(invoice, FBRResponseError, "Invalid Response Code")
+		for body in ({}, []):
+			self.reply(POST_URL, body)
+			self.assert_not_posted(invoice, FBRResponseError, "Invalid Response Code")
 
 		for invoice_number in (None, "Not Available"):
 			self.reply(POST_URL, get_accepted_reply(invoice_number))
@@ -222,8 +223,9 @@ class TestFBRPOSPosting(FBRPOSTestCase):
 		self.reply(POST_URL, requests.exceptions.ConnectionError("Connection aborted."))
 		self.assert_not_posted(invoice, FBRConnectionError, "Connection Error")
 
-		self.reply(POST_URL, "Error", status=500)
-		self.assert_not_posted(invoice, FBRRequestError, "HTTP Error", message="500")
+		self.reply(POST_URL, "Error from FBR", status=500)
+		log = self.assert_not_posted(invoice, FBRRequestError, "HTTP Error", message="500")
+		self.assertEqual(log.output, "Error from FBR")
 
 	def test_background_posting(self):
 		failing = self.make_unposted_invoice()

@@ -396,8 +396,9 @@ class TestFBRDIPosting(FBRDITestCase):
 		self.reply(POST_URL, row_without_error)
 		self.assert_not_posted(invoice, FBRResponseError, error_type="Invalid Response Code", message="Row #2")
 
-		self.reply(POST_URL, {})
-		self.assert_not_posted(invoice, FBRResponseError, error_type="Invalid Response Code")
+		for body in ({}, [], {"validationResponse": None}):
+			self.reply(POST_URL, body)
+			self.assert_not_posted(invoice, FBRResponseError, error_type="Invalid Response Code")
 
 		for invoice_number in (None, "Not Available"):
 			self.reply(POST_URL, get_accepted_reply(invoice_number))
@@ -405,7 +406,23 @@ class TestFBRDIPosting(FBRDITestCase):
 
 		for body in ("", "<html>Service Unavailable</html>", '{"invoiceNumber": '):
 			self.reply(POST_URL, body)
-			self.assert_not_posted(invoice, FBRRequestError, error_type="Request Error")
+			log = self.assert_not_posted(invoice, FBRRequestError, error_type="Request Error")
+			self.assertEqual(log.output or "", body)
+
+	def test_reply_without_rows(self):
+		invoice = make_tax_invoice(submit=True)
+		reply = get_accepted_reply()
+		reply["validationResponse"]["invoiceStatuses"] = None
+		self.reply(POST_URL, reply)
+		self.assertEqual(di.sync_fbr_di_invoice(invoice.name), FBR_NUMBER)
+
+	def test_error_code_without_message(self):
+		invoice = make_tax_invoice([(ITEM, 1, 100), (OTHER_CODE_ITEM, 1, 100)], submit=True)
+		self.reply(POST_URL, get_rejected_reply("", "0074"))
+		self.assert_not_posted(invoice, FBRResponseError, error_type="FBR DI Error", message="0074")
+
+		self.reply(POST_URL, get_rejected_row_reply("", "0099"))
+		self.assert_not_posted(invoice, FBRResponseError, error_type="FBR DI Error", message="Row #2: 0099")
 
 	def test_failed_requests(self):
 		invoice = make_tax_invoice(submit=True)
@@ -420,8 +437,9 @@ class TestFBRDIPosting(FBRDITestCase):
 		self.assert_not_posted(invoice, FBRConnectionError, error_type="Connection Error")
 
 		for status in (401, 500, 503):
-			self.reply(POST_URL, "Error", status=status)
-			self.assert_not_posted(invoice, FBRRequestError, error_type="HTTP Error", message=str(status))
+			self.reply(POST_URL, "Error from FBR", status=status)
+			log = self.assert_not_posted(invoice, FBRRequestError, error_type="HTTP Error", message=str(status))
+			self.assertEqual(log.output, "Error from FBR")
 
 	def test_log_is_committed_before_the_request(self):
 		# So that a request that never returns leaves a trace

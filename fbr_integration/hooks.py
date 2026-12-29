@@ -12,6 +12,7 @@ desk_only_whitelist = True
 
 doc_events = {
 	"Sales Invoice": {
+		"onload": "fbr_integration.fbr_integration.fbr_status.set_fbr_status_onload",
 		"validate": [
 			"fbr_integration.fbr_integration.fbr_di_integration.validate_fbr_di_invoice",
 			"fbr_integration.fbr_integration.fbr_pos_integration.validate_fbr_pos_invoice",

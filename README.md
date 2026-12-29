@@ -35,6 +35,8 @@ It runs on [ParaLogic's ERPNext fork](https://github.com/ParaLogicTech/erpnext) 
 - **Tax details per line**: the HS code comes from the item's Customs Tariff Number, and the sales tax type and SRO
   schedule and serial numbers from its Item Tax Template. Lines with tax on the retail price are reported as third
   schedule goods.
+- **Posting status**: a submitted invoice shows at the top whether it's posted, waiting or rejected, with FBR's reason,
+  or got no clear answer and has to be checked with FBR.
 - **Records**: every request to FBR is logged as an Integration Request, linked from the invoice's dashboard. Once an
   invoice has an FBR number it can't be cancelled; make a credit note instead.
 - **Print formats**: `fbr_integration.fbr_integration.utils.get_invoice_qrcode_svg` returns the QR code of an FBR

@@ -6,7 +6,7 @@ import frappe
 import requests
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import make_sales_return
 from erpnext.stock.doctype.item.test_item import make_item
-from frappe.utils import add_days, nowdate
+from frappe.utils import add_days, add_to_date, now_datetime, nowdate
 
 from fbr_integration.fbr_integration import fbr_di_integration as di
 from fbr_integration.fbr_integration.utils import FBRConnectionError, FBRRequestError, FBRResponseError
@@ -25,6 +25,7 @@ from fbr_integration.tests.utils import (
 	TEST_RECORDS,
 	UNREGISTERED,
 	FBRTestCase,
+	get_last_request_name,
 	get_request_logs,
 	make_address,
 	make_item_tax_template,
@@ -302,7 +303,7 @@ class TestFBRDIPosting(FBRDITestCase):
 	def assert_not_posted(self, invoice, exception, status="Failed", error_type=None, message=None):
 		"""Posting is refused and logged, and can be tried again"""
 		with self.assertRaises(exception) as error:
-			di.sync_fbr_di_invoice(invoice.name)
+			di.sync_fbr_di_invoice(invoice.name, checked_request=get_last_request_name(invoice))
 		if message:
 			self.assertIn(message, str(error.exception))
 
@@ -348,7 +349,7 @@ class TestFBRDIPosting(FBRDITestCase):
 		# The other job finishes while this one commits its log
 		self.commit.side_effect = lambda: frappe.db.set_value("Sales Invoice", invoice.name, "fbr_di_invoice_no", FBR_NUMBER)
 
-		self.assertEqual(di.sync_fbr_di_invoice(invoice.name), FBR_NUMBER)
+		self.assertEqual(di.post_fbr_di_invoice_data(invoice), FBR_NUMBER)
 		self.assertEqual(len(self.replies.calls), 0)
 		self.assertEqual([d.status for d in get_request_logs(invoice)], ["Cancelled"])
 
@@ -363,17 +364,28 @@ class TestFBRDIPosting(FBRDITestCase):
 
 		self.commit.side_effect = check_commit
 		self.reply(POST_URL, get_accepted_reply())
-		di.sync_fbr_di_invoice(invoice.name)
+		di.post_fbr_di_invoice_data(invoice)
 		self.assertEqual(commits[:2], [("Queued", None), ("Completed", FBR_NUMBER)])
 
 	def test_cancelled_while_waiting(self):
 		invoice = make_tax_invoice(submit=True)
 		self.commit.side_effect = lambda: frappe.db.set_value("Sales Invoice", invoice.name, "docstatus", 2)
 
-		self.assertFalse(di.sync_fbr_di_invoice(invoice.name))
+		self.assertFalse(di.post_fbr_di_invoice_data(invoice))
 		self.assertEqual(len(self.replies.calls), 0)
 		log = get_request_logs(invoice)[0]
 		self.assertEqual((log.status, log.request_description), ("Cancelled", "Invoice Cancelled"))
+
+	def test_tried_by_another_job(self):
+		invoice = make_tax_invoice(submit=True)
+		# The other job gets no clear answer after this one starts
+		log = di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout")
+		log.db_set("modified", add_to_date(now_datetime(), minutes=1), update_modified=False)
+
+		self.assertIsNone(di.post_fbr_di_invoice_data(invoice))
+		self.assertEqual(len(self.replies.calls), 0)
+		self.assertIn(("Cancelled", "Tried by Another Job"),
+			[(d.status, d.request_description) for d in get_request_logs(invoice)])
 
 	def test_locked_by_another_job(self):
 		invoice = make_tax_invoice(submit=True)
@@ -566,6 +578,54 @@ class TestFBRDIPosting(FBRDITestCase):
 		di.post_fbr_di_invoices_without_number()
 		self.assertEqual(self.get_sent()["sourceInvoiceNo"], failing.name)
 		self.assertEqual(len(self.replies.calls), 3)
+
+	def test_unclear_answers_are_not_retried(self):
+		unclear = make_tax_invoice(submit=True)
+		self.reply(POST_URL, requests.exceptions.ReadTimeout("Read timed out."))
+		self.assertRaises(FBRConnectionError, di.sync_fbr_di_invoice, unclear.name)
+
+		not_saved = make_tax_invoice(submit=True)
+		di.log_fbr_di_request("Completed", not_saved.name, {}, FBR_NUMBER)
+		being_posted = make_tax_invoice(submit=True)
+		di.log_fbr_di_request("Queued", being_posted.name, {})
+		not_reached = make_tax_invoice(submit=True)
+		self.reply(POST_URL, requests.exceptions.ConnectTimeout("Connection timed out."))
+		self.assertRaises(FBRConnectionError, di.sync_fbr_di_invoice, not_reached.name)
+
+		self.change_settings(is_realtime=1)
+		self.reply(POST_URL, get_accepted_reply())
+		di.post_fbr_di_invoices_without_number()
+		self.assertEqual(len(self.replies.calls), 3)
+		self.assertEqual(self.get_sent()["sourceInvoiceNo"], not_reached.name)
+
+		# Nor by the job queued on submit, or by a person who hasn't checked with FBR
+		self.assertIsNone(di._sync_fbr_di_invoice(unclear.name, ignore_permissions=True))
+		self.assertRaisesRegex(frappe.ValidationError, "Check with FBR", di.sync_fbr_di_invoice, unclear.name)
+		self.assertEqual(len(self.replies.calls), 3)
+		self.reply(POST_URL, get_accepted_reply("7654321DITEST000002"))
+		self.assertEqual(di.sync_fbr_di_invoice(unclear.name, checked_request=get_last_request_name(unclear)), "7654321DITEST000002")
+
+	def test_only_the_checked_request_is_confirmed(self):
+		invoice = make_tax_invoice(submit=True)
+		checked = di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout").name
+		log = di.log_fbr_di_request("Queued", invoice.name, {})
+		self.assertRaisesRegex(frappe.ValidationError, "being posted", di.sync_fbr_di_invoice, invoice.name, log.name)
+
+		# Someone else tried it since
+		di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout", existing_log=log)
+		self.assertRaisesRegex(frappe.ValidationError, "Check with FBR", di.sync_fbr_di_invoice, invoice.name, checked)
+		self.assertEqual(len(self.replies.calls), 0)
+
+	def test_unclear_invoices_do_not_hold_up_others(self):
+		for _i in range(10):
+			invoice = make_tax_invoice(submit=True)
+			di.log_fbr_di_request("Failed", invoice.name, {}, error_type="Connection Timeout")
+
+		invoice = make_tax_invoice(submit=True)
+		self.change_settings(is_realtime=1)
+		self.reply(POST_URL, get_accepted_reply())
+		di.post_fbr_di_invoices_without_number()
+		self.assertEqual(self.get_sent()["sourceInvoiceNo"], invoice.name)
 
 	def test_cancel(self):
 		invoice = make_tax_invoice(submit=True)

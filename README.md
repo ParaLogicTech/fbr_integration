@@ -36,7 +36,8 @@ It runs on [ParaLogic's ERPNext fork](https://github.com/ParaLogicTech/erpnext) 
   schedule and serial numbers from its Item Tax Template. Lines with tax on the retail price are reported as third
   schedule goods.
 - **Posting status**: a submitted invoice shows at the top whether it's posted, waiting or rejected, with FBR's reason,
-  or got no clear answer and has to be checked with FBR.
+  or got no clear answer and has to be checked with FBR. The hourly retry leaves those out, since FBR may have
+  registered them. Posting one again from the invoice asks to confirm that you've checked with FBR.
 - **Records**: every request to FBR is logged as an Integration Request, linked from the invoice's dashboard. Once an
   invoice has an FBR number it can't be cancelled; make a credit note instead.
 - **Print formats**: `fbr_integration.fbr_integration.utils.get_invoice_qrcode_svg` returns the QR code of an FBR

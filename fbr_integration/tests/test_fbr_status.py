@@ -19,7 +19,7 @@ from fbr_integration.tests.test_fbr_pos import POST_URL as POS_URL
 from fbr_integration.tests.test_fbr_pos import FBRPOSTestCase
 from fbr_integration.tests.test_fbr_pos import get_accepted_reply as get_accepted_pos_reply
 from fbr_integration.tests.test_fbr_pos import get_rejected_reply as get_rejected_pos_reply
-from fbr_integration.tests.utils import TEST_RECORDS, make_tax_invoice
+from fbr_integration.tests.utils import TEST_RECORDS, get_last_request_name, make_tax_invoice
 
 test_dependencies = TEST_RECORDS
 
@@ -34,7 +34,7 @@ class TestFBRDIStatus(FBRDITestCase):
 
 	def fail_to_post(self, invoice, reply, **kwargs):
 		self.reply(POST_URL, reply, **kwargs)
-		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name)
+		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name, get_last_request_name(invoice))
 		return self.get_status(invoice)
 
 	def test_invoices_without_a_status(self):
@@ -69,6 +69,17 @@ class TestFBRDIStatus(FBRDITestCase):
 		status = self.fail_to_post(invoice, get_rejected_row_reply("Provided UoM is not allowed.", "0099"))
 		self.assertEqual((status.status, status.reasons), ("Rejected", ["Row #2: Provided UoM is not allowed."]))
 
+	def test_internal_error(self):
+		invoice = make_tax_invoice(submit=True)
+		status = self.fail_to_post(invoice, get_rejected_reply("Some thing went wrong. Please try again later.", "500"))
+		self.assertEqual(status.status, "Internal Error")
+
+	def test_rejected_with_a_number(self):
+		invoice = make_tax_invoice(submit=True)
+		reply = {**get_rejected_reply("HS Code cannot be empty.", "0044"), "invoiceNumber": FBR_NUMBER}
+		status = self.fail_to_post(invoice, reply)
+		self.assertEqual(status.status, "No Clear Answer")
+
 	def test_no_clear_answer(self):
 		invoice = make_tax_invoice(submit=True)
 		for reply in (
@@ -80,16 +91,6 @@ class TestFBRDIStatus(FBRDITestCase):
 			self.assertEqual(self.fail_to_post(invoice, reply).status, "No Clear Answer")
 
 		self.assertEqual(self.fail_to_post(invoice, "Error", status=500).status, "No Clear Answer")
-
-	def test_no_clear_answer_is_posted_again(self):
-		invoice = make_tax_invoice(submit=True)
-		self.reply(POST_URL, requests.exceptions.ReadTimeout("Read timed out."))
-		self.assertRaises(FBRRequestError, di.sync_fbr_di_invoice, invoice.name)
-		self.assertFalse(self.get_status(invoice).auto_retry)
-		self.change_settings(is_realtime=1)
-		self.assertTrue(self.get_status(invoice).auto_retry)
-		self.change_settings(pause_posting=1)
-		self.assertFalse(self.get_status(invoice).auto_retry)
 
 	def test_refused_token(self):
 		invoice = make_tax_invoice(submit=True)
@@ -132,14 +133,15 @@ class TestFBRDIStatus(FBRDITestCase):
 	def test_reasons(self):
 		self.assertEqual(get_rejection_reasons(json.dumps(get_rejected_reply("", "0074"))), ["0074"])
 		for output in (None, "", "<html>", "[]", "{}", '{"validationResponse": "Error"}',
-			'{"validationResponse": {"invoiceStatuses": ["Error"]}}'):
+			'{"validationResponse": {"invoiceStatuses": ["Error"]}}',
+			'{"validationResponse": {"invoiceStatuses": 1}}'):
 			self.assertEqual(get_rejection_reasons(output), [])
 
 
 class TestFBRPOSStatus(FBRPOSTestCase):
 	def test_status(self):
 		invoice = self.make_unposted_invoice()
-		self.assertEqual(get_fbr_status(invoice)[0].status, "No Clear Answer")
+		self.assertEqual(get_fbr_status(invoice)[0].status, "Not Reached")
 
 		self.reply(POS_URL, get_rejected_pos_reply("POSID is not registered"))
 		self.assertRaises(FBRRequestError, pos.sync_fbr_pos_invoice, invoice.name)
@@ -153,6 +155,6 @@ class TestFBRPOSStatus(FBRPOSTestCase):
 		self.assertEqual((status.status, status.reasons), ("No Clear Answer", ["Invoice not generated."]))
 
 		self.reply(POS_URL, get_accepted_pos_reply())
-		pos.sync_fbr_pos_invoice(invoice.name)
+		pos.sync_fbr_pos_invoice(invoice.name, get_last_request_name(invoice))
 		invoice.reload()
 		self.assertEqual(get_fbr_status(invoice)[0].status, "Posted")

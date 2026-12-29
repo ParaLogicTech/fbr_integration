@@ -525,6 +525,11 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 				existing_log=log, auto_commit=auto_commit)
 			return posted_number
 
+		if has_other_request(sales_invoice, log):
+			log_fbr_di_request("Cancelled", sales_invoice, data,
+				error_type="Tried by Another Job", existing_log=log, auto_commit=auto_commit)
+			return None
+
 	r = None
 	try:
 		r = requests.post(url, json=data, headers=headers, timeout=60 if for_validate else 120)
@@ -621,6 +626,18 @@ def push_invoice_data(data, sales_invoice, for_validate, auto_commit=False):
 			for_validate=for_validate, existing_log=log, auto_commit=auto_commit)
 
 	return invoice_number
+
+
+def has_other_request(sales_invoice, log):
+	"""Whether another job posted the invoice, or is about to, since this request was logged"""
+	return frappe.db.exists("Integration Request", {
+		"integration_request_service": "FBR DI",
+		"reference_doctype": "Sales Invoice",
+		"reference_docname": sales_invoice,
+		"name": ["!=", log.name],
+		"modified": [">=", log.creation],
+		"status": ["in", ["Queued", "Completed", "Failed"]],
+	})
 
 
 def get_invoice_type_and_ref(invoice):
@@ -846,14 +863,14 @@ def log_fbr_di_request(
 
 
 @frappe.whitelist()
-def sync_fbr_di_invoice(sales_invoice: str):
+def sync_fbr_di_invoice(sales_invoice: str, checked_request: str | None = None):
 	check_fbr_di_enabled(throw=True)
 
 	if is_fbr_di_paused():
 		frappe.msgprint(_("FBR Digital Invoicing is paused. Please contact your System Administrator"))
 		return None
 
-	invoice_number = _sync_fbr_di_invoice(sales_invoice)
+	invoice_number = _sync_fbr_di_invoice(sales_invoice, checked_request=checked_request)
 	if invoice_number:
 		frappe.msgprint(_("FBR Digital Invoice Number {0} generated for Sales Invoice {1}").format(
 			frappe.bold(invoice_number), sales_invoice,
@@ -865,10 +882,17 @@ def sync_fbr_di_invoice(sales_invoice: str):
 
 
 @frappe.task(queue="long")
-def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False):
-	invoice = frappe.get_doc("Sales Invoice", sales_invoice, for_update=True)
+def _sync_fbr_di_invoice(sales_invoice, ignore_permissions=False, checked_request=None):
+	from fbr_integration.fbr_integration.fbr_status import can_retry, lock_invoice, validate_can_post
+
+	invoice = lock_invoice(sales_invoice)
 	if not ignore_permissions:
 		check_fbr_di_posting_permission(invoice)
+		if not invoice.get("fbr_di_invoice_no"):
+			validate_can_post(invoice, "FBR DI", checked_request)
+	elif not can_retry(invoice, "FBR DI"):
+		# The hourly job tried it first
+		return None
 
 	invoice_number = post_fbr_di_invoice_data(invoice, auto_commit=True)
 	return invoice_number
@@ -884,6 +908,8 @@ def check_fbr_di_posting_permission(invoice):
 
 # called by scheduler
 def post_fbr_di_invoices_without_number():
+	from fbr_integration.fbr_integration.fbr_status import can_retry, lock_invoice
+
 	if not check_fbr_di_enabled():
 		return
 	if not is_fbr_di_realtime():
@@ -896,12 +922,19 @@ def post_fbr_di_invoices_without_number():
 		from `tabSales Invoice`
 		where docstatus = 1 and is_fbr_di_invoice = 1 and (fbr_di_invoice_no = '' or fbr_di_invoice_no is null)
 		order by posting_date, posting_time, creation
-		limit 10
 	""")
 
+	tried = 0
 	for name in pending_invoices:
+		if tried >= 10:
+			break
+
 		try:
-			invoice = frappe.get_doc("Sales Invoice", name, for_update=True)
+			invoice = lock_invoice(name)
+			if not can_retry(invoice, "FBR DI"):
+				continue
+
+			tried += 1
 			post_fbr_di_invoice_data(invoice, auto_commit=True)
 		except Exception:
 			frappe.db.rollback()

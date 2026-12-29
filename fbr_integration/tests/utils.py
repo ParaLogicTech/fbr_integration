@@ -192,6 +192,12 @@ def make_address(title, province, link_doctype, link_name):
 	return address.name
 
 
+def get_last_request_name(invoice):
+	"""What the form sends once someone confirms they checked with FBR"""
+	logs = get_request_logs(invoice)
+	return logs[-1].name if logs else None
+
+
 def get_request_logs(invoice):
 	return frappe.get_all("Integration Request", {
 		"reference_doctype": "Sales Invoice",

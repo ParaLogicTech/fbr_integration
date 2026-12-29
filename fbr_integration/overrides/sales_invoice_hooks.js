@@ -5,12 +5,12 @@ frappe.ui.form.on("Sales Invoice", {
 		if (frm.doc.docstatus == 1 && frm.has_perm("submit")) {
 			if (cint(frm.doc.is_fbr_di_invoice) && !frm.doc.fbr_di_invoice_no) {
 				frm.add_custom_button(__("Post FBR Digital Invoice"), () => {
-					frm.events.sync_fbr_di_invoice(frm);
+					frm.events.confirm_fbr_posting(frm, "FBR DI", (request) => frm.events.sync_fbr_di_invoice(frm, request));
 				}, __("FBR Integration"));
 			}
 			if (cint(frm.doc.is_fbr_pos_invoice) && !frm.doc.fbr_pos_invoice_no) {
 				frm.add_custom_button(__("Post FBR POS Invoice"), () => {
-					frm.events.sync_fbr_pos_invoice(frm);
+					frm.events.confirm_fbr_posting(frm, "FBR POS", (request) => frm.events.sync_fbr_pos_invoice(frm, request));
 				}, __("FBR Integration"));
 			}
 		}
@@ -22,14 +22,13 @@ frappe.ui.form.on("Sales Invoice", {
 			const time = d.time ? frappe.datetime.str_to_user(d.time) : "";
 			const reasons = (d.reasons || []).map((reason) => frappe.utils.escape_html(reason)).join("<br>");
 
-			const unclear = __("No clear answer from FBR. It may have registered this invoice.");
-
 			const [message, color] = {
 				"Posted": [__("Posted as {0}", [frappe.utils.escape_html(d.invoice_number).bold()]), "green"],
 				"Posting": [__("Being posted"), "orange"],
 				"Not Posted": [__("Not posted yet"), "orange"],
 				"Paused": [__("Not posted yet: posting is paused"), "orange"],
 				"Not Reached": [__("Not posted: could not connect to FBR"), "orange"],
+				"Internal Error": [__("Not posted: FBR had an internal error"), "orange"],
 				"Rejected": [__("Rejected by FBR"), "red"],
 				"Not Authorized": [__("Not posted: FBR refused the security token"), "red"],
 				"Number Not Saved": [
@@ -39,9 +38,7 @@ frappe.ui.form.on("Sales Invoice", {
 					"red",
 				],
 				"No Clear Answer": [
-					d.auto_retry
-						? `${unclear} ${__("It will be posted again within the hour, so check with FBR now.")}`
-						: `${unclear} ${__("Check with FBR before posting it again.")}`,
+					__("No clear answer from FBR. It may have registered this invoice. Check with FBR before posting it again."),
 					"red",
 				],
 			}[d.status];
@@ -75,11 +72,25 @@ frappe.ui.form.on("Sales Invoice", {
 		});
 	},
 
-	sync_fbr_di_invoice(frm) {
+	confirm_fbr_posting(frm, service, post) {
+		const status = (frm.doc.__onload?.fbr_status || []).find((d) => d.service == service);
+		if (!["Number Not Saved", "No Clear Answer"].includes(status?.status)) {
+			post();
+			return;
+		}
+
+		frappe.confirm(
+			__("FBR may already have registered this invoice, and posting it again could register it twice. Have you checked with FBR that it isn't registered?"),
+			() => post(status.request),
+		);
+	},
+
+	sync_fbr_di_invoice(frm, checked_request) {
 		return frappe.call({
 			method: "fbr_integration.fbr_integration.fbr_di_integration.sync_fbr_di_invoice",
 			args: {
 				sales_invoice: frm.doc.name,
+				checked_request,
 			},
 			freeze: 1,
 			freeze_message: __("Posting to FBR Digital Invoicing Service"),
@@ -87,11 +98,12 @@ frappe.ui.form.on("Sales Invoice", {
 		});
 	},
 
-	sync_fbr_pos_invoice(frm) {
+	sync_fbr_pos_invoice(frm, checked_request) {
 		return frappe.call({
 			method: "fbr_integration.fbr_integration.fbr_pos_integration.sync_fbr_pos_invoice",
 			args: {
 				sales_invoice: frm.doc.name,
+				checked_request,
 			},
 			freeze: 1,
 			freeze_message: __("Posting to FBR POS Service"),

@@ -16,7 +16,8 @@ crm and frappe, never an app above it. Client print formats use its QR code help
 
 - `fbr_integration/fbr_integration/fbr_pos_integration.py` and `fbr_di_integration.py`: one module per FBR system.
   Each has the Sales Invoice `doc_events` (validate, on submit, before cancel), the request to FBR, the hourly job
-  that retries invoices without an FBR number, and the whitelisted method behind the invoice's *Post …* button.
+  that retries invoices without an FBR number (never one FBR may have registered), and the whitelisted method behind
+  the invoice's *Post …* button.
 - `fbr_integration/fbr_integration/fbr_status.py`: the posting status shown on the invoice, from its Integration Requests.
 - `fbr_integration/fbr_integration/doctype/`: FBR POS Settings and FBR Digital Invoicing Settings (singles), their
   invoice item child tables, and FBR UOM.
